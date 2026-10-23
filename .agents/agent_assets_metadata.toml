@@ -7,6 +7,7 @@ uri = "file://generated-artifacts/babelseeker-british-narration.mp3"
 type = "audio"
 title = "BabelSeeker British narration"
 description = "Text-to-speech audio: You've got the instinct. You've got the curiosity. But can you find a place you've never seen before? Welcome to BabelSeeker: a private location adventure where every clue opens…"
+logical_id = "ad161600-21f8-4dbb-863f-d832c9a3def2"
 
 [[outputs]]
 id = "2N787z8_oaeqv_brTuil2"
@@ -14,3 +15,18 @@ uri = "file://generated-artifacts/babelseeker-promo-music.mp3"
 type = "audio"
 title = "BabelSeeker promo score"
 description = "Generated music: Original instrumental score for a 64-second uplifting global discovery-game promo: curious plucked marimba and piano opening, playful percussive pulse, warm synth bass and orchestral…"
+logical_id = "e2f93739-85f9-45b3-99ff-bbdc9ddd8dea"
+
+[[outputs]]
+id = "EycepYRPqYZFJ-zsAtXjC"
+uri = "file://generated-artifacts/BabelSeeker_Play_Beyond_Language_9x16_720p.mp4"
+type = "video"
+title = "BabelSeeker — Play Beyond Language"
+description = "Clip promo vertical 9:16, 720p, 60 secunde, cu animație 3D stilizată, narațiune britanică și muzică originală."
+logical_id = "45bf85b6-fa02-4001-a53c-6bd13ea13d67"
+content_hash = "sha256:83a11a928d3b60d351860fc52a1ca45de4b349d387f09474bfa0600cd6e0b67d"
+size = 31223481
+mtime_ms = 1792778160143
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/45bf85b6-fa02-4001-a53c-6bd13ea13d67/d2534b5f-9080-4f34-b42b-f3080729a4d1"
+storage_version_token = "1792778184656877"
+content_type = "video/mp4"
