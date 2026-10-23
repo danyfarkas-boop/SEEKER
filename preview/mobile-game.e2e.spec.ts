@@ -459,11 +459,14 @@ test("ZAPI's single wand lights each border only on contact, then leaves both un
       const fairy = document.querySelector(".beta-zapi-art")!.getBoundingClientRect();
       return {
         language: opacity(".beta-language-target"), password: opacity(".beta-password-target"),
+        fairyOpacity: Number(getComputedStyle(document.querySelector(".beta-zapi-art")!).opacity),
         point: { x: point.x + point.width / 2, y: point.y + point.height / 2 },
         fairy: { x: fairy.x, right: fairy.right },
       };
     }, time);
-    expect((await frame(0)).language).toBe(0);
+    const initial = await frame(0);
+    expect(initial.language).toBe(0);
+    expect(initial.fairyOpacity).toBe(1);
     expect((await frame(900)).language).toBe(0);
     const first = await frame(1600);
     expect(first.language).toBe(1);
@@ -487,6 +490,8 @@ test("ZAPI's single wand lights each border only on contact, then leaves both un
     const finished = await frame(7200);
     expect(finished.language).toBe(0);
     expect(finished.password).toBe(0);
+    expect(finished.fairyOpacity).toBe(1);
+    expect((await frame(30_000)).fairyOpacity).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.locator("#password").fill("typing-is-not-blocked");
     await expect(page.locator("#password")).toHaveValue("typing-is-not-blocked");
@@ -496,7 +501,9 @@ test("ZAPI's single wand lights each border only on contact, then leaves both un
 test("reduced motion leaves beta controls static and usable", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(appUrl);
-  await expect(page.locator(".beta-zapi-art")).toBeHidden();
+  await expect(page.locator(".beta-zapi-art")).toBeVisible();
+  await expect(page.locator(".beta-zapi-art")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".beta-zapi-art")).toHaveCSS("animation-name", "none");
   for (const selector of [".beta-language-target", ".beta-password-target"]) {
     expect(await page.locator(selector).evaluate(element => ({
       animation: getComputedStyle(element, "::after").animationName,

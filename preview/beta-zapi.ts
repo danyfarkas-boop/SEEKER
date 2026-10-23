@@ -62,15 +62,15 @@ export const betaZapiStyles = `
 .beta-gate .beta-target::after{content:"";position:absolute;inset:-2px;border:2px solid #fff;border-radius:12px;box-shadow:0 0 14px #ffffff70,inset 0 0 8px #ffffff24;opacity:0;pointer-events:none;z-index:2}
 .beta-gate .beta-language-target select,.beta-gate .beta-password-target input{height:52px}
 .beta-gate .beta-zapi-flight{grid-column:1;grid-row:language-target-start / password-target-end;position:relative;align-self:stretch;z-index:4;pointer-events:none}
-.beta-gate .beta-zapi-art{position:absolute;top:-20.8px;left:calc(100% - 77.8px);width:100px;height:105px;overflow:visible;pointer-events:none;opacity:0;filter:drop-shadow(0 3px 9px rgba(255,221,120,.32));--beta-zapi-mirror:-1;animation:betaZapiJourney 7.2s cubic-bezier(.24,.7,.2,1) 1 both}
+.beta-gate .beta-zapi-art{position:absolute;top:-20.8px;left:calc(100% - 77.8px);width:100px;height:105px;overflow:visible;pointer-events:none;opacity:1;filter:drop-shadow(0 3px 9px rgba(255,221,120,.32));--beta-zapi-mirror:-1;transform:scaleX(var(--beta-zapi-mirror,-1));animation:betaZapiJourney 7.2s cubic-bezier(.24,.7,.2,1) 1 both}
 .beta-gate[dir="rtl"] .beta-zapi-art{left:-22.2px;--beta-zapi-mirror:1}
 .beta-gate .beta-language-target::after{animation:betaLanguageTouch 7.2s linear 1 both}
 .beta-gate .beta-password-target::after{animation:betaPasswordTouch 7.2s linear 1 both}
 @keyframes betaZapiJourney{
-  0%{top:-110px;opacity:0;transform:scaleX(var(--beta-zapi-mirror,-1))}
+  0%{top:-80px;opacity:1;transform:scaleX(var(--beta-zapi-mirror,-1))}
   18%,32%{top:-20.8px;opacity:1}
   70%,86%{top:calc(100% - 72.8px);opacity:1}
-  100%{top:calc(100% - 110px);opacity:0;transform:scaleX(var(--beta-zapi-mirror,-1))}
+  100%{top:calc(100% - 110px);opacity:1;transform:scaleX(var(--beta-zapi-mirror,-1))}
 }
 @keyframes betaLanguageTouch{
   0%,17.99%{opacity:0}
@@ -83,7 +83,7 @@ export const betaZapiStyles = `
   86.01%,100%{opacity:0}
 }
 @media(prefers-reduced-motion:reduce){
-  .beta-gate .beta-zapi-art{display:none;animation:none}
+  .beta-gate .beta-zapi-art{animation:none;opacity:1}
   .beta-gate .beta-target::after{animation:none;opacity:0}
 }
 `;
