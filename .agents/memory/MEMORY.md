@@ -1,0 +1,1 @@
+- [Private group playtest](private-playtest.md) — user needs a protected tester URL without editor or server-source access.
