@@ -23,6 +23,9 @@ async function fixture() {
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ password }),
     }),
+    logout: (cookie: string) => fetch(`${url}/beta/logout`, {
+      method: "POST", redirect: "manual", headers: { cookie },
+    }),
     expire: () => { clock += 8 * 60 * 60 * 1000 + 1; },
     close: () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())),
   };
@@ -38,7 +41,10 @@ test("beta denies the game, API, media and source paths before login", async () 
       assert.equal((await f.get(path)).status, 401);
     }
     assert.equal((await f.get("/healthz")).status, 200);
-    assert.equal((await f.login("wrong")).status, 401);
+    const rejectedLogin = await f.login("wrong");
+    assert.equal(rejectedLogin.status, 401);
+    assert.match(await rejectedLogin.text(), /Parolă incorectă/);
+    assert.equal(rejectedLogin.headers.has("set-cookie"), false);
   } finally { await f.close(); }
 });
 
@@ -64,6 +70,28 @@ test("six separate beta sessions work; cookies are secure and tampering/expiry i
     assert.equal((await f.get("/api/rooms", cookies[0] + "tampered")).status, 401);
     f.expire();
     assert.equal((await f.get("/api/rooms", cookies[0])).status, 401);
+    const expiredGame = await f.get("/");
+    assert.equal(expiredGame.status, 200);
+    assert.match(await expiredGame.text(), /Test privat/);
+    assert.equal((await f.get("/assets/test.js", cookies[0])).status, 401);
+  } finally { await f.close(); }
+});
+
+test("beta logout clears the cookie and requires login for the game and APIs", async () => {
+  const f = await fixture();
+  try {
+    const login = await f.login("local-test-password-only");
+    assert.equal(login.status, 303);
+    const cookie = login.headers.get("set-cookie")!.split(";")[0];
+    assert.equal((await f.get("/api/rooms", cookie)).status, 200);
+
+    const logout = await f.logout(cookie);
+    assert.equal(logout.status, 303);
+    assert.match(logout.headers.get("set-cookie") || "", /Expires=Thu, 01 Jan 1970 00:00:00 GMT/);
+    assert.equal((await f.get("/api/rooms")).status, 401);
+    const game = await f.get("/");
+    assert.equal(game.status, 200);
+    assert.match(await game.text(), /Test privat/);
   } finally { await f.close(); }
 });
 

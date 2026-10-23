@@ -110,6 +110,43 @@ test.beforeAll(async () => {
 
 test.afterAll(stopApp);
 
+test("wrong beta password stays on the gate and leaves game APIs protected", async ({ page }) => {
+  await page.goto(appUrl);
+  await expect(page.getByRole("heading", { name: /BabelSeeker.*Beta/ })).toBeVisible();
+  await expect(page.locator("#password")).toBeVisible();
+
+  const unauthenticatedApi = await page.request.get(`${appUrl}/api/rooms`);
+  expect(unauthenticatedApi.status()).toBe(401);
+
+  await page.locator("#password").fill("incorrect-browser-test-password");
+  await page.getByRole("button", { name: "Intră în joc / Enter game" }).click();
+
+  await expect(page.getByRole("alert")).toContainText(/Parolă incorectă/);
+  await expect(page.getByRole("heading", { name: /BabelSeeker.*Beta/ })).toBeVisible();
+  await expect(page.locator("#password")).toBeVisible();
+  expect((await page.request.get(`${appUrl}/api/rooms`)).status()).toBe(401);
+});
+
+test("valid beta session survives reload and logout returns the game and APIs to the gate", async ({ page }) => {
+  await page.goto(appUrl);
+  await expect(page.locator("#password")).toBeVisible();
+  await page.locator("#password").fill(betaPassword!);
+  await page.getByRole("button", { name: "Intră în joc / Enter game" }).click();
+
+  await expect(page.getByRole("combobox").first()).toBeVisible();
+  expect((await page.request.get(`${appUrl}/api/rooms`)).ok()).toBe(true);
+
+  await page.reload();
+  await expect(page.getByRole("combobox").first()).toBeVisible();
+  expect((await page.request.get(`${appUrl}/api/rooms`)).ok()).toBe(true);
+
+  await page.request.post(`${appUrl}/beta/logout`);
+  await page.goto(appUrl);
+  await expect(page.getByRole("heading", { name: /BabelSeeker.*Beta/ })).toBeVisible();
+  await expect(page.locator("#password")).toBeVisible();
+  expect((await page.request.get(`${appUrl}/api/rooms`)).status()).toBe(401);
+});
+
 test("beta login plays and completes a free-map round on a phone viewport", async ({ page }) => {
   const browserErrors: string[] = [];
   const scriptLoadErrors: string[] = [];
