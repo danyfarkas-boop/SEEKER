@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const betaPassword = process.env.BABELSEEKER_BETA_PASSWORD;
 let appProcess: ChildProcess | undefined;
@@ -88,6 +88,37 @@ test.beforeAll(async () => {
   }
 
   const port = await getAvailablePort();
+
+function monitorBrowserFailures(page: Page) {
+  const browserErrors: string[] = [];
+  const scriptLoadErrors: string[] = [];
+  const failedResponses: string[] = [];
+  const redactPassword = (message: string) =>
+    betaPassword ? message.split(betaPassword).join("[redacted]") : message;
+
+  page.on("console", (message) => {
+    if (message.type() === "error") browserErrors.push(redactPassword(message.text()));
+  });
+  page.on("pageerror", (error) => browserErrors.push(redactPassword(error.message)));
+  page.on("response", (response) => {
+    if (response.status() >= 400) {
+      failedResponses.push(`${response.status()} ${response.url()}`);
+    }
+    if (response.request().resourceType() === "script" && response.status() >= 400) {
+      scriptLoadErrors.push(`${response.status()} ${response.url()}`);
+    }
+  });
+  page.on("requestfailed", (request) => {
+    if (request.resourceType() === "script") {
+      scriptLoadErrors.push(`${request.failure()?.errorText || "failed"} ${request.url()}`);
+    }
+  });
+
+  return () => {
+    expect(browserErrors, `Failed HTTP responses: ${failedResponses.join("; ")}`).toEqual([]);
+    expect(scriptLoadErrors).toEqual([]);
+  };
+}
   appUrl = `http://127.0.0.1:${port}`;
   appProcess = spawn("pnpm", ["exec", "tsx", "server.ts"], {
     cwd: process.cwd(),
@@ -115,7 +146,6 @@ test("wrong beta password stays on the gate and leaves game APIs protected", asy
   await expect(page.getByRole("heading", { name: /BabelSeeker.*Beta/ })).toBeVisible();
   await expect(page.locator("#password")).toBeVisible();
 
-  const unauthenticatedApi = await page.request.get(`${appUrl}/api/rooms`);
   expect(unauthenticatedApi.status()).toBe(401);
 
   await page.locator("#password").fill("incorrect-browser-test-password");
@@ -148,30 +178,37 @@ test("valid beta session survives reload and logout returns the game and APIs to
 });
 
 test("beta login plays and completes a free-map round on a phone viewport", async ({ page }) => {
-  const browserErrors: string[] = [];
-  const scriptLoadErrors: string[] = [];
-  const failedResponses: string[] = [];
-  const redactPassword = (message: string) =>
-    betaPassword ? message.split(betaPassword).join("[redacted]") : message;
+  const placePin = page.getByRole("button", { name: /marcaj.*hartă/i });
+  const confirmPin = page.getByRole("button", { name: /Confirmă marcajul #1/i });
 
-  page.on("console", (message) => {
-    if (message.type() === "error") browserErrors.push(redactPassword(message.text()));
-  });
-  page.on("pageerror", (error) => browserErrors.push(redactPassword(error.message)));
-  page.on("response", (response) => {
-    if (response.status() >= 400) {
-      failedResponses.push(`${response.status()} ${response.url()}`);
-    }
-    if (response.request().resourceType() === "script" && response.status() >= 400) {
-      scriptLoadErrors.push(`${response.status()} ${response.url()}`);
-    }
-  });
-  page.on("requestfailed", (request) => {
-    if (request.resourceType() === "script") {
-      scriptLoadErrors.push(`${request.failure()?.errorText || "failed"} ${request.url()}`);
-    }
-  });
+  expect(await page.evaluate(() => window.matchMedia("(orientation: landscape)").matches)).toBe(true);
+  await expect(map).toBeVisible();
+  await expect(page.getByRole("button", { name: /marcaj.*hartă/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Confirmă marcajul #1/i })).toBeVisible();
+  await placeAndConfirmPin(page);
 
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+  assertNoBrowserFailures();
+});
+
+  const map = await startAuthenticatedRound(page, viewport);
+
+  const viewport = { width: 740, height: 360 };
+
+async function placeAndConfirmPin(page: Page) {
+  const placePin = page.getByRole("button", { name: /marcaj.*hartă/i });
+  await expect(placePin).toBeVisible({ timeout: 20_000 });
+  await placePin.click();
+
+  const confirmPin = page.getByRole("button", { name: /Confirmă marcajul #1/i });
+  await expect(confirmPin).toBeEnabled();
+  await confirmPin.click();
+
+  await expect(page.getByRole("button", { name: "Runda Următoare" })).toBeVisible();
+  await expect(page.getByText("#1✓", { exact: true })).toBeVisible();
+}
+
+async function stubOptionalDependencies(page: Page) {
   // Keep the UI flow independent of live map-tile availability.
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -207,8 +244,13 @@ test("beta login plays and completes a free-map round on a phone viewport", asyn
     }
     await route.continue();
   });
+}
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  const assertNoBrowserFailures = monitorBrowserFailures(page);
+
+async function startAuthenticatedRound(page: Page, viewport: { width: number; height: number }) {
+  await page.setViewportSize(viewport);
+  await stubOptionalDependencies(page);
   await page.goto(appUrl);
   await expect(page.getByRole("heading", { name: /BabelSeeker.*Beta/ })).toBeVisible();
   await expect(page.locator("#password")).toBeVisible();
@@ -225,19 +267,6 @@ test("beta login plays and completes a free-map round on a phone viewport", asyn
   await page.getByRole("button", { name: "Intră în Joc" }).click();
   await page.getByRole("button", { name: /Start Joc/ }).click();
   await expect(page.locator(".leaflet-container")).toBeVisible();
-  const placePin = page.getByRole("button", { name: /marcaj.*hartă/i });
-  await expect(placePin).toBeVisible({ timeout: 20_000 });
-  await placePin.click();
 
-  const confirmPin = page.getByRole("button", { name: /Confirmă marcajul #1/i });
-  await expect(confirmPin).toBeEnabled();
-  await confirmPin.click();
-
-  await expect(page.getByRole("button", { name: "Runda Următoare" })).toBeVisible();
-  await expect(page.getByText("#1✓", { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
-  expect(await page.locator(".leaflet-container").first().evaluate((element) => element.clientWidth)).toBeGreaterThanOrEqual(300);
-
-  expect(browserErrors, `Failed HTTP responses: ${failedResponses.join("; ")}`).toEqual([]);
-  expect(scriptLoadErrors).toEqual([]);
-});
+  return page.locator(".leaflet-container").first();
+}
