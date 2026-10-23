@@ -13,7 +13,7 @@
     "dev": "pnpm run build && pnpm start",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test preview/game-ai.test.ts preview/beta-access.test.ts",
-    "test:e2e:mobile": "pnpm run build && playwright test --config preview/playwright.config.ts"
+    "test:e2e:mobile": "node preview/run-beta-e2e.mjs"
   },
   "dependencies": {
     "@google/genai": "1.52.0",

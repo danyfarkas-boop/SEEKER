@@ -1,12 +1,15 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { BETA_MESSAGES } from "./beta-messages";
 
 const betaPassword = process.env.BABELSEEKER_BETA_PASSWORD;
+const betaBasePath = process.env.BASE_PATH || "/";
 let appProcess: ChildProcess | undefined;
 let appUrl: string;
+const betaUrl = () => `${appUrl}${betaBasePath}`;
 
 function makeSilentWave(): Buffer {
   const sampleRate = 8_000;
@@ -48,7 +51,7 @@ async function waitForApp(): Promise<void> {
       throw new Error("The beta app stopped before becoming ready.");
     }
     try {
-      const response = await fetch(`${appUrl}/healthz`);
+      const response = await fetch(`${betaUrl()}healthz`);
       if (response.ok) return;
     } catch {
       // The local test server may need a moment to bind its allocated port.
@@ -98,7 +101,7 @@ test.beforeAll(async () => {
       ...process.env,
       PORT: String(port),
       NODE_ENV: "production",
-      BASE_PATH: "/",
+      BASE_PATH: betaBasePath,
       BABELSEEKER_PREVIEW: "1",
       BABELSEEKER_BETA: "1",
       BABELSEEKER_BETA_PASSWORD: betaPassword,
@@ -175,6 +178,112 @@ test("valid beta session survives reload and logout returns the game and APIs to
   expect((await page.request.get(`${appUrl}/api/rooms`)).status()).toBe(401);
 });
 
+test("beta access and the chosen language work from a protected subdirectory @subdirectory", async ({ page }) => {
+  test.skip(betaBasePath === "/", "Run this integrated check with BASE_PATH=/play/.");
+
+  const baseUrl = betaUrl();
+  await stubOptionalDependencies(page);
+  const entryResponse = await page.goto(baseUrl);
+  expect(entryResponse?.status()).toBe(200);
+  await expect(page.getByRole("heading", { name: "BabelSeeker" })).toBeVisible();
+  await expect(page.locator('form[method="get"]')).toHaveAttribute("action", "/play/");
+  await expect(page.locator('form[method="post"]')).toHaveAttribute("action", "/play/beta/login");
+  await expect(page.getByRole("combobox")).toHaveValue("en");
+
+  const builtHtml = await readFile(new URL("../dist/public/index.html", import.meta.url), "utf8");
+  const builtAssets = [...builtHtml.matchAll(/(?:src|href)="([^"]+\/assets\/[^"]+)"/g)]
+    .map(([, asset]) => asset);
+  expect(builtAssets.length).toBeGreaterThan(0);
+
+  for (const resource of [
+    ...builtAssets,
+    "/play/api/rooms",
+    "/play/audio/intro.wav",
+    "/play/server.ts",
+  ]) {
+    expect((await page.request.get(new URL(resource, appUrl).toString())).status(), `${resource} must remain protected`)
+      .toBe(401);
+  }
+  expect((await page.request.get(`${appUrl}/api/rooms`)).status()).toBe(401);
+
+  await page.getByRole("combobox").selectOption("ro");
+  await page.locator('form[method="get"] button').click();
+  await expect(page).toHaveURL(`${baseUrl}?lang=ro`);
+  await expect(page.locator("html")).toHaveAttribute("lang", "ro");
+  await expect(page.getByRole("combobox")).toHaveValue("ro");
+  let cookies = await page.context().cookies(baseUrl);
+  let languageCookie = cookies.find(cookie => cookie.name === "babelseeker_beta_language");
+  expect(languageCookie?.path).toBe("/play/");
+  expect(languageCookie?.value).toBe("ro");
+  expect(cookies.some(cookie => cookie.name === "babelseeker_beta")).toBe(false);
+
+  await page.reload();
+  await expect(page.getByRole("combobox")).toHaveValue("ro");
+  await page.locator("#password").fill("incorrect-subdirectory-browser-password");
+  const wrongLogin = await Promise.all([
+    page.waitForResponse(response =>
+      new URL(response.url()).pathname === "/play/beta/login" &&
+      response.request().method() === "POST"),
+    page.locator('form[method="post"] button').click(),
+  ]);
+  expect(wrongLogin[0].status()).toBe(401);
+  await expect(page).toHaveURL(`${baseUrl}beta/login`);
+  await expect(page.getByRole("alert")).toHaveText(BETA_MESSAGES.ro.incorrect);
+  await expect(page.getByRole("combobox")).toHaveValue("ro");
+  cookies = await page.context().cookies(baseUrl);
+  expect(cookies.some(cookie => cookie.name === "babelseeker_beta")).toBe(false);
+  expect(cookies.find(cookie => cookie.name === "babelseeker_beta_language")?.path).toBe("/play/");
+  expect((await page.request.get(`${appUrl}/play/api/rooms`)).status()).toBe(401);
+
+  const loadedScripts: string[] = [];
+  const assertNoBrowserFailures = monitorBrowserFailures(page);
+  page.on("response", response => {
+    if (response.request().resourceType() === "script" && response.status() < 400) {
+      loadedScripts.push(new URL(response.url()).pathname);
+    }
+  });
+  await page.locator("#password").fill(betaPassword!);
+  const successfulLogin = await Promise.all([
+    page.waitForResponse(response =>
+      new URL(response.url()).pathname === "/play/beta/login" &&
+      response.request().method() === "POST"),
+    page.locator('form[method="post"] button').click(),
+  ]);
+  expect(successfulLogin[0].status()).toBe(303);
+  expect(successfulLogin[0].headers().location).toBe("/play/");
+  await expect(page).toHaveURL(baseUrl);
+  await expect(page.getByRole("combobox").first()).toBeVisible();
+  expect((await page.request.get(`${appUrl}/play/api/rooms`)).ok()).toBe(true);
+
+  cookies = await page.context().cookies(baseUrl);
+  const sessionCookie = cookies.find(cookie => cookie.name === "babelseeker_beta");
+  expect(sessionCookie?.path).toBe("/play/");
+  expect(sessionCookie?.httpOnly).toBe(true);
+  expect(sessionCookie?.secure).toBe(true);
+  expect(cookies.find(cookie => cookie.name === "babelseeker_beta_language")?.path).toBe("/play/");
+
+  await page.getByRole("combobox").first().selectOption("ro");
+  await page.getByRole("button", { name: "Intră în Joc" }).click();
+  await page.getByRole("button", { name: /Start Joc/ }).click();
+  await expect(page.locator(".leaflet-container")).toBeVisible();
+  expect(loadedScripts.some(path => path.startsWith("/play/assets/"))).toBe(true);
+  expect((await page.request.get(`${appUrl}/play/api/rooms`)).ok()).toBe(true);
+  assertNoBrowserFailures();
+
+  const logout = await page.request.post(`${appUrl}/play/beta/logout`, { maxRedirects: 0 });
+  expect(logout.status()).toBe(303);
+  expect(logout.headers().location).toBe("/play/");
+  expect(logout.headers()["set-cookie"]).toContain("Path=/play/");
+  expect(logout.headers()["set-cookie"]).toContain("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+  await page.goto(baseUrl);
+  await expect(page.getByRole("heading", { name: "BabelSeeker" })).toBeVisible();
+  await expect(page.locator("#password")).toBeVisible();
+  expect((await page.request.get(`${appUrl}/play/api/rooms`)).status()).toBe(401);
+  for (const asset of builtAssets) {
+    expect((await page.request.get(new URL(asset, appUrl).toString())).status()).toBe(401);
+  }
+});
+
 for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 740, height: 360 }]) {
   test(`beta login completes a free-map round at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     const assertNoBrowserFailures = monitorBrowserFailures(page);
@@ -207,11 +316,14 @@ async function stubOptionalDependencies(page: Page) {
   // Keep the UI flow independent of live map-tile availability.
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname.startsWith("/audio/") || url.pathname === "/api/tts-stream") {
+    const path = betaBasePath !== "/" && url.pathname.startsWith(betaBasePath)
+      ? `/${url.pathname.slice(betaBasePath.length)}`
+      : url.pathname;
+    if (path.startsWith("/audio/") || path === "/api/tts-stream") {
       await route.fulfill({ status: 200, contentType: "audio/wav", body: makeSilentWave() });
       return;
     }
-    if (url.pathname.endsWith("/api/gemini/hint")) {
+    if (path.endsWith("/api/gemini/hint")) {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -219,7 +331,7 @@ async function stubOptionalDependencies(page: Page) {
       });
       return;
     }
-    if (url.pathname.startsWith("/src/assets/images/")) {
+    if (path.startsWith("/src/assets/images/")) {
       await route.fulfill({
         status: 200,
         contentType: "image/png",
