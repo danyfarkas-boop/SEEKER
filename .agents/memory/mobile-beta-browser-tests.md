@@ -8,3 +8,9 @@ Exercise the beta browser flow against the compiled production build with beta a
 **Why:** The first browser run used the server's development path and hit an unresolved localized JSX runtime import rather than a game defect.
 
 **How to apply:** For future authenticated browser tests in this beta, build first, start the production-mode server on an isolated local port, keep the beta gate active, and continue treating JS import failures and browser console errors as test failures.
+
+When concurrent work updates the browser tests during completion, verify the synchronized file rather than assuming the locally tested version is unchanged.
+
+**Why:** A completion-time synchronization combined parallel edits into a malformed browser spec after its local run had passed.
+
+**How to apply:** If final validation reports errors inconsistent with the previous run, inspect the current file and history, preserve both sets of intended coverage, then rerun checks against the integrated code.

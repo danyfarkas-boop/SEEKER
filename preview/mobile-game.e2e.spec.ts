@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { BETA_MESSAGES } from "./beta-messages";
 
 const betaPassword = process.env.BABELSEEKER_BETA_PASSWORD;
 let appProcess: ChildProcess | undefined;
@@ -88,37 +89,6 @@ test.beforeAll(async () => {
   }
 
   const port = await getAvailablePort();
-
-function monitorBrowserFailures(page: Page) {
-  const browserErrors: string[] = [];
-  const scriptLoadErrors: string[] = [];
-  const failedResponses: string[] = [];
-  const redactPassword = (message: string) =>
-    betaPassword ? message.split(betaPassword).join("[redacted]") : message;
-
-  page.on("console", (message) => {
-    if (message.type() === "error") browserErrors.push(redactPassword(message.text()));
-  });
-  page.on("pageerror", (error) => browserErrors.push(redactPassword(error.message)));
-  page.on("response", (response) => {
-    if (response.status() >= 400) {
-      failedResponses.push(`${response.status()} ${response.url()}`);
-    }
-    if (response.request().resourceType() === "script" && response.status() >= 400) {
-      scriptLoadErrors.push(`${response.status()} ${response.url()}`);
-    }
-  });
-  page.on("requestfailed", (request) => {
-    if (request.resourceType() === "script") {
-      scriptLoadErrors.push(`${request.failure()?.errorText || "failed"} ${request.url()}`);
-    }
-  });
-
-  return () => {
-    expect(browserErrors, `Failed HTTP responses: ${failedResponses.join("; ")}`).toEqual([]);
-    expect(scriptLoadErrors).toEqual([]);
-  };
-}
   appUrl = `http://127.0.0.1:${port}`;
   appProcess = spawn("pnpm", ["exec", "tsx", "server.ts"], {
     cwd: process.cwd(),
@@ -141,18 +111,46 @@ function monitorBrowserFailures(page: Page) {
 
 test.afterAll(stopApp);
 
+function monitorBrowserFailures(page: Page) {
+  const browserErrors: string[] = [];
+  const scriptLoadErrors: string[] = [];
+  const failedResponses: string[] = [];
+  const redactPassword = (message: string) =>
+    betaPassword ? message.split(betaPassword).join("[redacted]") : message;
+  page.on("console", message => {
+    if (message.type() === "error") browserErrors.push(redactPassword(message.text()));
+  });
+  page.on("pageerror", error => browserErrors.push(redactPassword(error.message)));
+  page.on("response", response => {
+    if (response.status() >= 400) failedResponses.push(`${response.status()} ${response.url()}`);
+    if (response.request().resourceType() === "script" && response.status() >= 400) {
+      scriptLoadErrors.push(`${response.status()} ${response.url()}`);
+    }
+  });
+  page.on("requestfailed", request => {
+    if (request.resourceType() === "script") {
+      scriptLoadErrors.push(`${request.failure()?.errorText || "failed"} ${request.url()}`);
+    }
+  });
+  return () => {
+    expect(browserErrors, `Failed HTTP responses: ${failedResponses.join("; ")}`).toEqual([]);
+    expect(scriptLoadErrors).toEqual([]);
+  };
+}
+
 test("wrong beta password stays on the gate and leaves game APIs protected", async ({ page }) => {
   await page.goto(appUrl);
-  await expect(page.getByRole("heading", { name: /BabelSeeker.*Beta/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "BabelSeeker" })).toBeVisible();
   await expect(page.locator("#password")).toBeVisible();
 
+  const unauthenticatedApi = await page.request.get(`${appUrl}/api/rooms`);
   expect(unauthenticatedApi.status()).toBe(401);
 
   await page.locator("#password").fill("incorrect-browser-test-password");
-  await page.getByRole("button", { name: "Intră în joc / Enter game" }).click();
+  await page.getByRole("button", { name: "Enter game", exact: true }).click();
 
-  await expect(page.getByRole("alert")).toContainText(/Parolă incorectă/);
-  await expect(page.getByRole("heading", { name: /BabelSeeker.*Beta/ })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Incorrect password.");
+  await expect(page.getByRole("heading", { name: "BabelSeeker" })).toBeVisible();
   await expect(page.locator("#password")).toBeVisible();
   expect((await page.request.get(`${appUrl}/api/rooms`)).status()).toBe(401);
 });
@@ -161,7 +159,7 @@ test("valid beta session survives reload and logout returns the game and APIs to
   await page.goto(appUrl);
   await expect(page.locator("#password")).toBeVisible();
   await page.locator("#password").fill(betaPassword!);
-  await page.getByRole("button", { name: "Intră în joc / Enter game" }).click();
+  await page.getByRole("button", { name: "Enter game", exact: true }).click();
 
   await expect(page.getByRole("combobox").first()).toBeVisible();
   expect((await page.request.get(`${appUrl}/api/rooms`)).ok()).toBe(true);
@@ -172,28 +170,25 @@ test("valid beta session survives reload and logout returns the game and APIs to
 
   await page.request.post(`${appUrl}/beta/logout`);
   await page.goto(appUrl);
-  await expect(page.getByRole("heading", { name: /BabelSeeker.*Beta/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "BabelSeeker" })).toBeVisible();
   await expect(page.locator("#password")).toBeVisible();
   expect((await page.request.get(`${appUrl}/api/rooms`)).status()).toBe(401);
 });
 
-test("beta login plays and completes a free-map round on a phone viewport", async ({ page }) => {
-  const placePin = page.getByRole("button", { name: /marcaj.*hartă/i });
-  const confirmPin = page.getByRole("button", { name: /Confirmă marcajul #1/i });
-
-  expect(await page.evaluate(() => window.matchMedia("(orientation: landscape)").matches)).toBe(true);
-  await expect(map).toBeVisible();
-  await expect(page.getByRole("button", { name: /marcaj.*hartă/i })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Confirmă marcajul #1/i })).toBeVisible();
-  await placeAndConfirmPin(page);
-
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
-  assertNoBrowserFailures();
-});
-
-  const map = await startAuthenticatedRound(page, viewport);
-
-  const viewport = { width: 740, height: 360 };
+for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 740, height: 360 }]) {
+  test(`beta login completes a free-map round at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    const assertNoBrowserFailures = monitorBrowserFailures(page);
+    const map = await startAuthenticatedRound(page, viewport);
+    if (viewport.width > viewport.height) {
+      expect(await page.evaluate(() => window.matchMedia("(orientation: landscape)").matches)).toBe(true);
+    }
+    await expect(map).toBeVisible();
+    await placeAndConfirmPin(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    expect(await map.evaluate(element => element.clientWidth)).toBeGreaterThanOrEqual(viewport.width <= 320 ? 240 : 300);
+    assertNoBrowserFailures();
+  });
+}
 
 async function placeAndConfirmPin(page: Page) {
   const placePin = page.getByRole("button", { name: /marcaj.*hartă/i });
@@ -246,27 +241,183 @@ async function stubOptionalDependencies(page: Page) {
   });
 }
 
-  const assertNoBrowserFailures = monitorBrowserFailures(page);
-
 async function startAuthenticatedRound(page: Page, viewport: { width: number; height: number }) {
   await page.setViewportSize(viewport);
   await stubOptionalDependencies(page);
   await page.goto(appUrl);
-  await expect(page.getByRole("heading", { name: /BabelSeeker.*Beta/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "BabelSeeker" })).toBeVisible();
   await expect(page.locator("#password")).toBeVisible();
 
   const unauthenticatedApi = await page.request.get(`${appUrl}/api/rooms`);
   expect(unauthenticatedApi.status()).toBe(401);
 
   await page.locator("#password").fill(betaPassword!);
-  await page.getByRole("button", { name: "Intră în joc / Enter game" }).click();
+  await page.getByRole("button", { name: "Enter game", exact: true }).click();
   await expect(page.getByRole("combobox").first()).toBeVisible();
   const authenticatedApi = await page.request.get(`${appUrl}/api/rooms`);
   expect(authenticatedApi.ok()).toBe(true);
 
+  // Gate language does not change the game's default. Set it explicitly for
+  // the Romanian game-flow assertions rather than relying on that default.
+  await page.getByRole("combobox").first().selectOption("ro");
   await page.getByRole("button", { name: "Intră în Joc" }).click();
   await page.getByRole("button", { name: /Start Joc/ }).click();
   await expect(page.locator(".leaflet-container")).toBeVisible();
 
   return page.locator(".leaflet-container").first();
 }
+
+test("beta language works without JavaScript, with keyboard selection and on narrow RTL screens", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, locale: "ro-RO", viewport: { width: 320, height: 568 } });
+  const page = await context.newPage();
+  const requests: string[] = [];
+  page.on("request", request => requests.push(request.url()));
+  try {
+    await page.goto(appUrl);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByLabel("Language", { exact: true })).toHaveValue("en");
+    await expect(page).toHaveTitle("BabelSeeker — Private playtest");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("combobox")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Apply language" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ro");
+    await page.reload();
+    await expect(page.getByRole("combobox")).toHaveValue("ro");
+    for (const [code, text] of Object.entries(BETA_MESSAGES)) {
+      await page.getByRole("combobox").selectOption(code);
+      await page.locator('form[method="get"] button').click();
+      await expect(page.locator("html")).toHaveAttribute("lang", code);
+      await expect(page.getByLabel(text.password, { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: text.enter, exact: true })).toBeVisible();
+      await expect(page.locator("small")).toHaveText(text.note);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    }
+    for (const code of ["ar", "he"] as const) {
+      const text = BETA_MESSAGES[code];
+      await page.getByRole("combobox").selectOption(code);
+      await page.locator('form[method="get"] button').click();
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await page.locator("#password").fill("wrong-language-browser-test");
+      await page.locator('form[method="post"] button').click();
+      await expect(page.getByRole("alert")).toHaveText(text.incorrect);
+      await expect(page.getByRole("combobox")).toHaveValue(code);
+      await page.reload();
+      await expect(page.getByRole("combobox")).toHaveValue(code);
+      await page.setViewportSize({ width: 568, height: 320 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(568);
+      await page.locator('form[method="post"] button').scrollIntoViewIfNeeded();
+      await expect(page.locator('form[method="post"] button')).toBeInViewport();
+      await page.setViewportSize({ width: 320, height: 568 });
+    }
+    expect(requests.every(url => ["/", "/beta/login"].includes(new URL(url).pathname))).toBe(true);
+    for (const path of ["/api/rooms", "/assets/test.js", "/audio/intro.wav", "/server.ts", "/src/i18n.ts", "/.env"]) {
+      expect((await page.request.get(`${appUrl}${path}`)).status()).toBe(401);
+    }
+    await page.goto(`${appUrl}/?lang=unsupported`);
+    await expect(page.getByRole("combobox")).toHaveValue("en");
+    await page.goto(appUrl);
+    await expect(page.getByRole("combobox")).toHaveValue("en");
+  } finally {
+    await context.close();
+  }
+});
+
+test("ZAPI's single wand lights each border only on contact, then leaves both unchanged", async ({ page }) => {
+  for (const [language, width] of [["en", 1280], ["fr", 320], ["ar", 320], ["he", 390]] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    const response = await page.goto(`${appUrl}/?lang=${language}`);
+    expect(response!.headers()["content-security-policy"]).toContain("img-src data:");
+    await expect(page.locator(".beta-zapi-art")).toHaveCount(1);
+    await expect(page.locator(".beta-zapi-flight")).toHaveAttribute("aria-hidden", "true");
+    // Pause the real CSS timeline at deterministic checkpoints rather than
+    // relying on wall-clock sleeps or slowing down the gate's native forms.
+    const frame = async (time: number) => page.evaluate(async time => {
+      const animations = document.getAnimations();
+      if (animations.length !== 3) throw new Error(`Expected 3 CSS animations, got ${animations.length}`);
+      for (const animation of animations) {
+        animation.pause();
+        animation.currentTime = time;
+      }
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      const opacity = (selector: string) => Number(getComputedStyle(document.querySelector(selector)!, "::after").opacity);
+      const point = document.querySelector(".beta-wand-point")!.getBoundingClientRect();
+      const fairy = document.querySelector(".beta-zapi-art")!.getBoundingClientRect();
+      return {
+        language: opacity(".beta-language-target"), password: opacity(".beta-password-target"),
+        point: { x: point.x + point.width / 2, y: point.y + point.height / 2 },
+        fairy: { x: fairy.x, right: fairy.right },
+      };
+    }, time);
+    expect((await frame(0)).language).toBe(0);
+    expect((await frame(900)).language).toBe(0);
+    const first = await frame(1600);
+    expect(first.language).toBe(1);
+    expect(first.password).toBe(0);
+    const selector = (await page.locator("#language").boundingBox())!;
+    expect(Math.abs(first.point.x - (language === "ar" || language === "he" ? selector.x : selector.x + selector.width))).toBeLessThan(1);
+    expect(Math.abs(first.point.y - (selector.y + 14))).toBeLessThan(1);
+    const transit = await frame(3500);
+    expect(transit.language).toBe(0);
+    expect(transit.password).toBe(0);
+    expect(transit.point.y).toBeGreaterThan(first.point.y);
+    const second = await frame(5500);
+    expect(second.language).toBe(0);
+    expect(second.password).toBe(1);
+    const password = (await page.locator("#password").boundingBox())!;
+    expect(Math.abs(second.point.x - (language === "ar" || language === "he" ? password.x : password.x + password.width))).toBeLessThan(1);
+    expect(Math.abs(second.point.y - (password.y + 14))).toBeLessThan(1);
+    expect(transit.point.y).toBeLessThan(second.point.y);
+    expect(second.fairy.x).toBeGreaterThanOrEqual(0);
+    expect(second.fairy.right).toBeLessThanOrEqual(width);
+    const finished = await frame(7200);
+    expect(finished.language).toBe(0);
+    expect(finished.password).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.locator("#password").fill("typing-is-not-blocked");
+    await expect(page.locator("#password")).toHaveValue("typing-is-not-blocked");
+  }
+});
+
+test("reduced motion leaves beta controls static and usable", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(appUrl);
+  await expect(page.locator(".beta-zapi-art")).toBeHidden();
+  for (const selector of [".beta-language-target", ".beta-password-target"]) {
+    expect(await page.locator(selector).evaluate(element => ({
+      animation: getComputedStyle(element, "::after").animationName,
+      opacity: getComputedStyle(element, "::after").opacity,
+    }))).toEqual({ animation: "none", opacity: "0" });
+  }
+  await page.getByRole("combobox").selectOption("ro");
+  await page.locator('form[method="get"] button').click();
+  await expect(page.getByRole("combobox")).toHaveValue("ro");
+  await page.locator("#password").fill("still-usable");
+  await expect(page.locator("#password")).toHaveValue("still-usable");
+});
+
+// Last: exhausting the shared IP bucket must not interfere with the game tests.
+test("throttled beta response preserves the selected language and protects the game", async ({ page }) => {
+  await page.goto(`${appUrl}/?lang=fr`);
+  let status = 0;
+  for (let attempt = 0; attempt < 13 && status !== 429; attempt++) {
+    const response = await page.request.post(`${appUrl}/beta/login`, {
+      form: { password: "wrong-throttle-browser-test", lang: "fr" },
+    });
+    status = response.status();
+    if (status === 429) expect(response.headers()["retry-after"]).toBe("600");
+  }
+  expect(status).toBe(429);
+  await page.locator("#password").fill("wrong-throttle-browser-test");
+  const response = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith("/beta/login") && response.request().method() === "POST"),
+    page.getByRole("button", { name: BETA_MESSAGES.fr.enter, exact: true }).click(),
+  ]);
+  expect(response[0].status()).toBe(429);
+  await expect(page.getByRole("alert")).toHaveText(BETA_MESSAGES.fr.throttled);
+  await expect(page.getByRole("combobox")).toHaveValue("fr");
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  expect((await page.request.get(`${appUrl}/api/rooms`)).status()).toBe(401);
+});

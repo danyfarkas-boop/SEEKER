@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import express from "express";
 import { mountBetaAccess } from "./beta-access";
+import { BETA_MESSAGES, betaDirection } from "./beta-messages";
 
-async function fixture() {
+async function fixture(base = "/") {
   const app = express();
   let clock = Date.now();
-  mountBetaAccess(app, { password: "local-test-password-only", base: "/", secureCookies: true, now: () => clock });
+  mountBetaAccess(app, { password: "local-test-password-only", base, secureCookies: true, now: () => clock });
   app.get("/api/rooms", (_req, res) => res.json({ rooms: [] }));
   app.get("/assets/test.js", (_req, res) => res.send("game-bundle"));
   app.get("/audio/intro.wav", (_req, res) => res.send("recording"));
@@ -17,11 +19,12 @@ async function fixture() {
   if (!address || typeof address === "string") throw new Error("No test server");
   const url = `http://127.0.0.1:${address.port}`;
   return {
-    get: (path: string, cookie = "") => fetch(`${url}${path}`, { headers: { cookie } }),
-    login: (password: string) => fetch(`${url}/beta/login`, {
+    get: (path: string, cookie = "") => fetch(`${url}${path}`, { headers: { cookie, "Accept-Language": "ro-RO,ar;q=0.9" } }),
+    login: (password: string, lang?: string | string[], cookie = "") => fetch(`${url}${base}beta/login`, {
       method: "POST", redirect: "manual",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ password }),
+      headers: { "Content-Type": "application/x-www-form-urlencoded", cookie },
+      body: new URLSearchParams([["password", password], ...(lang === undefined ? [] :
+        (Array.isArray(lang) ? lang : [lang]).map(value => ["lang", value]))]),
     }),
     logout: (cookie: string) => fetch(`${url}/beta/logout`, {
       method: "POST", redirect: "manual", headers: { cookie },
@@ -36,14 +39,14 @@ test("beta denies the game, API, media and source paths before login", async () 
   try {
     const login = await f.get("/");
     assert.equal(login.status, 200);
-    assert.match(await login.text(), /Test privat/);
+    assert.match(await login.text(), /Private playtest/);
     for (const path of ["/api/rooms", "/assets/test.js", "/audio/intro.wav", "/server.ts", "/.env", "/src/App.tsx"]) {
       assert.equal((await f.get(path)).status, 401);
     }
     assert.equal((await f.get("/healthz")).status, 200);
     const rejectedLogin = await f.login("wrong");
     assert.equal(rejectedLogin.status, 401);
-    assert.match(await rejectedLogin.text(), /Parolă incorectă/);
+    assert.match(await rejectedLogin.text(), /Incorrect password/);
     assert.equal(rejectedLogin.headers.has("set-cookie"), false);
   } finally { await f.close(); }
 });
@@ -72,7 +75,7 @@ test("six separate beta sessions work; cookies are secure and tampering/expiry i
     assert.equal((await f.get("/api/rooms", cookies[0])).status, 401);
     const expiredGame = await f.get("/");
     assert.equal(expiredGame.status, 200);
-    assert.match(await expiredGame.text(), /Test privat/);
+    assert.match(await expiredGame.text(), /Private playtest/);
     assert.equal((await f.get("/assets/test.js", cookies[0])).status, 401);
   } finally { await f.close(); }
 });
@@ -91,7 +94,145 @@ test("beta logout clears the cookie and requires login for the game and APIs", a
     assert.equal((await f.get("/api/rooms")).status, 401);
     const game = await f.get("/");
     assert.equal(game.status, 200);
-    assert.match(await game.text(), /Test privat/);
+    assert.match(await game.text(), /Private playtest/);
+  } finally { await f.close(); }
+});
+
+test("first visit ignores browser language and uses only English messages without scripts", async () => {
+  const f = await fixture();
+  try {
+    const response = await f.get("/");
+    const html = await response.text();
+    assert.match(html, /<html lang="en" dir="ltr">/);
+    assert.match(html, /value="en"[^>]* selected>English/);
+    assert.match(html, /<title>BabelSeeker — Private playtest<\/title>/);
+    for (const field of ["instructions", "password", "enter", "note", "language", "apply"] as const) {
+      assert.ok(html.includes(BETA_MESSAGES.en[field]));
+    }
+    assert.doesNotMatch(html, /Introdu parola|Test privat|<script|<link|\/assets\/|\/src\//);
+    assert.match(response.headers.get("content-security-policy")!, /default-src 'none'/);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  } finally { await f.close(); }
+});
+
+test("small beta catalog exactly matches the game's native language options", async () => {
+  const source = await readFile(new URL("../src/i18n.ts", import.meta.url), "utf8");
+  const options = [...source.matchAll(/\{ code: '([^']+)', flag: '[^']+', nativeName: '([^']+)'/g)]
+    .map(([, code, name]) => [code, name]);
+  assert.equal(options.length, 24);
+  assert.deepEqual(Object.fromEntries(options), Object.fromEntries(
+    Object.entries(BETA_MESSAGES).map(([code, text]) => [code, text.nativeName])));
+  for (const [code, text] of Object.entries(BETA_MESSAGES)) {
+    assert.equal(Object.keys(text).length, 10, code);
+    assert.ok(Object.values(text).every(value => typeof value === "string" && value.trim().length > 0), code);
+  }
+});
+
+test("ZAPI decoration is self-contained and does not expose game assets or enable scripts", async () => {
+  const f = await fixture();
+  try {
+    const response = await f.get("/");
+    const html = await response.text();
+    const csp = response.headers.get("content-security-policy")!;
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /img-src data:/);
+    assert.doesNotMatch(csp, /script-src|https:|img-src 'self'/);
+    assert.doesNotMatch(html, /<script|href="\/src\/|src="\/assets\//);
+    assert.match(html, /class="beta-zapi-flight" aria-hidden="true"/);
+    assert.equal((html.match(/class="beta-zapi-art"/g) || []).length, 1);
+    assert.match(html, /<image href="data:image\/jpeg;base64,/);
+    assert.ok(Buffer.byteLength(html) < 25_000, "The public gate must not embed the full game illustration");
+    for (const path of ["/preview/beta-zapi.ts", "/preview/beta-zapi-fairy.jpg", "/src/assets/images/zapi_storybook_fairy_1792622730957.jpg"]) {
+      assert.equal((await f.get(path)).status, 401);
+    }
+  } finally { await f.close(); }
+});
+
+for (const language of Object.keys(BETA_MESSAGES) as (keyof typeof BETA_MESSAGES)[]) {
+  test(`beta renders complete ${language} messages, persists preference and translates 401/429`, async () => {
+    const f = await fixture();
+    const text = BETA_MESSAGES[language];
+    try {
+      const response = await f.get(`/?lang=${language}`);
+      const html = await response.text();
+      assert.match(html, new RegExp(`<html lang="${language}" dir="${betaDirection(language)}">`));
+      assert.equal((html.match(/<option /g) || []).length, 24);
+      for (const key of ["title", "instructions", "password", "enter", "note", "language", "apply"] as const) {
+        assert.ok(html.includes(text[key]), `${language}: ${key}`);
+      }
+      const header = response.headers.get("set-cookie")!;
+      assert.match(header, new RegExp(`^babelseeker_beta_language=${language};`));
+      assert.match(header, /Path=\/;/);
+      assert.match(header, /Secure/);
+      assert.match(header, /SameSite=Lax/);
+      assert.doesNotMatch(header, /HttpOnly/);
+      const cookie = header.split(";")[0];
+      assert.match(await (await f.get("/", cookie)).text(), new RegExp(`lang="${language}"`));
+      const failed = await f.login("wrong", language, cookie);
+      assert.equal(failed.status, 401);
+      const failedHtml = await failed.text();
+      assert.ok(failedHtml.includes(text.incorrect));
+      assert.ok(failedHtml.includes(`name="lang" value="${language}"`));
+      assert.match(failed.headers.get("set-cookie")!, new RegExp(`^${cookie};`));
+      // Missing form language uses the saved preference too.
+      for (let n = 1; n < 12; n++) assert.equal((await f.login("wrong", undefined, cookie)).status, 401);
+      const blocked = await f.login("wrong", undefined, cookie);
+      assert.equal(blocked.status, 429);
+      assert.equal(blocked.headers.get("retry-after"), "600");
+      assert.equal(blocked.headers.get("cache-control"), "no-store");
+      assert.match(blocked.headers.get("content-security-policy")!, /default-src 'none'/);
+      const blockedHtml = await blocked.text();
+      assert.ok(blockedHtml.includes(text.throttled));
+      assert.ok(blockedHtml.includes(`name="lang" value="${language}"`));
+      assert.doesNotMatch(blockedHtml, /<script/);
+      assert.equal((await f.get("/assets/test.js", cookie)).status, 401);
+      assert.equal((await f.get("/api/rooms", cookie)).status, 401);
+    } finally { await f.close(); }
+  });
+}
+
+test("invalid, repeated or hostile language input safely falls back to English", async () => {
+  const f = await fixture();
+  try {
+    for (const query of ["lang=", "lang=xx", "lang=__proto__", "lang=constructor", "lang=ro&lang=ar",
+      "lang=%3Cscript%3Ealert(1)%3C%2Fscript%3E"]) {
+      const response = await f.get(`/?${query}`, "babelseeker_beta_language=fr");
+      const html = await response.text();
+      assert.match(html, /<html lang="en" dir="ltr">/);
+      assert.doesNotMatch(html, /<script/);
+    }
+    for (const cookie of ["", "babelseeker_beta_language=xx", "babelseeker_beta_language=%E0%A4",
+      "babelseeker_beta_language=__proto__"]) {
+      assert.match(await (await f.get("/", cookie)).text(), /<html lang="en"/);
+    }
+    for (const lang of ["xx", "", "__proto__", ["ro", "ar"]]) {
+      const failed = await f.login("wrong", lang, "babelseeker_beta_language=fr");
+      assert.equal(failed.status, 401);
+      assert.match(await failed.text(), /<html lang="en"/);
+    }
+  } finally { await f.close(); }
+});
+
+test("language preference uses the application base and cannot authenticate a tester", async () => {
+  const f = await fixture("/play/");
+  try {
+    const response = await f.get("/play/?lang=he");
+    assert.match(response.headers.get("set-cookie")!, /Path=\/play\//);
+    const html = await response.text();
+    assert.match(html, /method="get" action="\/play\/"/);
+    assert.match(html, /method="post" action="\/play\/beta\/login"/);
+    const cookie = response.headers.get("set-cookie")!.split(";")[0];
+    const failed = await f.login("wrong", "he", cookie);
+    assert.equal(failed.status, 401);
+    assert.ok((await failed.text()).includes(BETA_MESSAGES.he.incorrect));
+    for (const path of ["/play/assets/test.js", "/play/audio/intro.wav", "/play/api/rooms", "/src/i18n.ts"]) {
+      assert.equal((await f.get(path, cookie)).status, 401);
+    }
+    const login = await f.login("local-test-password-only", "he", cookie);
+    assert.equal(login.status, 303);
+    assert.equal(login.headers.get("location"), "/play/");
+    assert.equal(login.headers.getSetCookie().length, 2);
+    assert.ok(login.headers.getSetCookie().some(value => value.startsWith("babelseeker_beta=") && value.includes("HttpOnly")));
   } finally { await f.close(); }
 });
 

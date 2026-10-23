@@ -29,6 +29,7 @@
     "src/**/*",
     "preview/game-ai.ts",
     "preview/beta-access.ts",
+    "preview/mobile-game.e2e.spec.ts",
     "preview/policy.ts"
   ]
 }

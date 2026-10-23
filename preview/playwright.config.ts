@@ -14,6 +14,7 @@ export default defineConfig({
   timeout: 60_000,
   use: {
     browserName: "chromium",
+    locale: "ro-RO",
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,

@@ -15,6 +15,8 @@
 - Configure the required Secrets for publishing too. The launcher refuses to run without them.
 - Share only the published URL and beta password with testers. Do not invite testers into the project editor.
 - All game pages, bundles, APIs and recordings require beta login; `/healthz` is intentionally public. Sessions expire after eight hours.
+- The beta gate defaults to English independently of browser/game language. Its native-language selector supports the game's 24 languages with a script-free GET form and explicit apply button. A separate, non-authenticating `babelseeker_beta_language` cookie remembers the choice for one year at the app base path; invalid choices fall back to English. Keep its small server-only messages independent of game catalogs and preserve the restrictive CSP.
+- ZAPI's gate introduction is decorative, script-free CSS: one fairy touches the language selector, travels to the password field, and briefly whitens each border only at contact. Respect reduced motion and never block input. Only a tiny embedded derivative of the existing illustration is public; CSP permits `img-src data:` but no public game assets or scripts.
 - Server source and secrets stay on the server. Authenticated browsers can inspect downloaded frontend JavaScript; never promise to hide it completely.
 - For 5–6 players, choose Meniu → Camere Live / Echipe, create an `open_party` room with capacity at least six, and share its room code. The room code is separate from the beta-access password.
 - Use the existing free map, not Google Maps. Existing recorded voices are preserved; no replacement audio generation is configured.

@@ -1,8 +1,13 @@
 import express, { type Express, type Request, type Response } from "express";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { BETA_MESSAGES, betaLanguage, betaDirection, type BetaLanguage } from "./beta-messages";
+import { betaZapiMarkup, betaZapiStyles } from "./beta-zapi";
 
 const SESSION_SECONDS = 8 * 60 * 60;
 const COOKIE_NAME = "babelseeker_beta";
+const LANGUAGE_COOKIE = "babelseeker_beta_language";
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
 interface BetaOptions {
   password: string;
@@ -36,43 +41,78 @@ export function mountBetaAccess(app: Express, options: BetaOptions) {
       timingSafeEqual(Buffer.from(signature), Buffer.from(expected)));
   }
 
-  function loginPage(res: Response, failed = false) {
+  function preferredLanguage(req: Request, res: Response): BetaLanguage {
+    const cookie = String(req.headers.cookie || "").split(";").map(part => part.trim())
+      .find(part => part.startsWith(`${LANGUAGE_COOKIE}=`))?.slice(LANGUAGE_COOKIE.length + 1);
+    const submitted = req.method === "POST" ? req.body?.lang : req.query.lang;
+    const language = betaLanguage(submitted === undefined ? cookie : submitted);
+    if (submitted !== undefined) {
+      // This preference grants no access and never shares the session cookie.
+      res.cookie(LANGUAGE_COOKIE, language, {
+        secure: options.secureCookies, sameSite: "lax", path: base, maxAge: 365 * 24 * 60 * 60 * 1000,
+      });
+    }
+    return language;
+  }
+
+  function loginPage(res: Response, language: BetaLanguage, status: 200 | 401 | 429 = 200) {
+    const text = BETA_MESSAGES[language];
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-    return res.status(failed ? 401 : 200).type("html").send(`<!doctype html>
-<html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>BabelSeeker — Test privat</title>
+    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    return res.status(status).type("html").send(`<!doctype html>
+<html lang="${language}" dir="${betaDirection(language)}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>BabelSeeker — ${escapeHtml(text.title)}</title>
 <style>body{margin:0;background:#080b1d;color:#f8fafc;font:17px system-ui;min-height:100dvh;display:grid;place-items:center}
-main{box-sizing:border-box;width:min(92%,420px);padding:32px;border:1px solid #343a58;border-radius:22px;background:#11162b}
+main{box-sizing:border-box;width:min(92%,420px);min-width:0;margin-block:16px;padding:clamp(20px,5vw,32px);border:1px solid #343a58;border-radius:22px;background:#11162b;overflow-wrap:anywhere}
 h1{font-size:27px;margin:0 0 12px}p{line-height:1.6;color:#cbd5e1}label{display:block;margin:24px 0 8px}
-input,button{box-sizing:border-box;width:100%;font:inherit;border-radius:10px;padding:13px}input{background:#080b1d;color:white;border:1px solid #64748b}
+input,button,select{box-sizing:border-box;min-width:0;max-width:100%;width:100%;font:inherit;border-radius:10px;padding:13px}input,select{background:#080b1d;color:white;border:1px solid #64748b}
 button{margin-top:18px;background:#175bff;color:white;border:0;cursor:pointer}small{display:block;color:#94a3b8;margin-top:24px}
-.error{color:#fda4af}input:focus-visible,button:focus-visible{outline:3px solid #fbbf24;outline-offset:3px}</style>
-<main><h1>BabelSeeker · Beta</h1><p>Test privat / Private playtest</p>
-<p>Introdu parola primită de la organizator pentru a intra în joc.</p>
-${failed ? '<p role="alert" class="error">Parolă incorectă. / Incorrect password.</p>' : ""}
-<form method="post" action="${base}beta/login">
-<label for="password">Parola de test / Test password</label>
+.error{color:#fda4af}input:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid #fbbf24;outline-offset:3px}
+main.beta-gate{display:grid;position:relative;grid-template-columns:minmax(0,1fr);gap:0}
+.beta-gate .beta-target::after{box-sizing:border-box}
+.beta-gate .beta-target select,.beta-gate .beta-target input{width:100%}
+.beta-gate .beta-password-label{margin-top:24px}
+.beta-gate .beta-language-label{margin-top:24px}
+${betaZapiStyles}
+</style>
+<main class="beta-gate" dir="${betaDirection(language)}"><h1 class="beta-brand"><bdi>BabelSeeker</bdi></h1><p class="beta-subtitle">${escapeHtml(text.title)}</p>
+<form method="get" action="${escapeHtml(base)}">
+<label class="beta-language-label" for="language">${escapeHtml(text.language)}</label>
+<span class="beta-target beta-language-target">
+<select id="language" name="lang">${Object.entries(BETA_MESSAGES).map(([code, entry]) =>
+  `<option value="${code}" lang="${code}" dir="${betaDirection(code as BetaLanguage)}"${code === language ? " selected" : ""}>${escapeHtml(entry.nativeName)}</option>`).join("")}</select>
+</span>
+<button class="beta-apply" type="submit">${escapeHtml(text.apply)}</button></form>
+<p class="beta-instructions">${escapeHtml(text.instructions)}</p>
+${status !== 200 ? `<p role="alert" class="error beta-error">${escapeHtml(status === 429 ? text.throttled : text.incorrect)}</p>` : ""}
+<form method="post" action="${escapeHtml(base)}beta/login">
+<input type="hidden" name="lang" value="${language}">
+<label class="beta-password-label" for="password">${escapeHtml(text.password)}</label>
+<span class="beta-target beta-password-target">
 <input id="password" name="password" type="password" required maxlength="256" autocomplete="current-password">
-<button type="submit">Intră în joc / Enter game</button></form>
-<small>Acces doar la joc. Fără acces la editor, codul serverului sau conturile Babel.Travel.</small></main></html>`);
+</span>
+<button class="beta-enter" type="submit">${escapeHtml(text.enter)}</button></form>
+<small class="beta-note">${escapeHtml(text.note)}</small>
+${betaZapiMarkup}
+</main></html>`);
   }
 
   app.get(`${base}healthz`, (_req, res) => res.json({ status: "ok" }));
   app.post(`${base}beta/login`, express.urlencoded({ extended: false, limit: "2kb" }), (req, res) => {
+    const language = preferredLanguage(req, res);
     const timestamp = now();
     for (const [key, value] of attempts) if (value.expires <= timestamp) attempts.delete(key);
     const address = req.socket.remoteAddress || "unknown";
     const bucket = attempts.get(address);
     if ((bucket?.count ?? 0) >= 12 || (!bucket && attempts.size >= 1000)) {
       res.setHeader("Retry-After", "600");
-      return res.status(429).send("Prea multe încercări. Încearcă peste 10 minute. / Try again in 10 minutes.");
+      return loginPage(res, language, 429);
     }
     const supplied = typeof req.body?.password === "string" ? req.body.password : "";
     const digest = createHash("sha256").update(supplied).digest();
     if (supplied.length > 256 || !timingSafeEqual(passwordDigest, digest)) {
       attempts.set(address, { count: (bucket?.count ?? 0) + 1, expires: bucket?.expires ?? timestamp + 600_000 });
-      return loginPage(res, true);
+      return loginPage(res, language, 401);
     }
     attempts.delete(address);
     const payload = `${timestamp + SESSION_SECONDS * 1000}.${randomBytes(18).toString("base64url")}`;
@@ -91,7 +131,7 @@ ${failed ? '<p role="alert" class="error">Parolă incorectă. / Incorrect passwo
       return res.status(401).json({ ok: false, code: "BETA_LOGIN_REQUIRED", error: "Beta login required." });
     }
     // No page content, media, API or JS bundle is served before login.
-    if (req.path === base || req.path === `${base}beta/login`) return loginPage(res);
+    if (req.path === base || req.path === `${base}beta/login`) return loginPage(res, preferredLanguage(req, res));
     return res.status(401).send("BabelSeeker beta: login required.");
   });
 }
