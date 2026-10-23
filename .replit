@@ -7,7 +7,7 @@ build = ["sh", "-c", "pnpm run build"]
 run = ["sh", "-c", "pnpm start"]
 
 [[ports]]
-localPort = 3000
+localPort = 5000
 externalPort = 80
 
 [nix]
