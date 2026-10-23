@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "YiNQqzcO3wYdru_EWRE_A"
+uri = "file://generated-artifacts/babelseeker-british-narration.mp3"
+type = "audio"
+title = "BabelSeeker British narration"
+description = "Text-to-speech audio: You've got the instinct. You've got the curiosity. But can you find a place you've never seen before? Welcome to BabelSeeker: a private location adventure where every clue opens…"
+
+[[outputs]]
+id = "2N787z8_oaeqv_brTuil2"
+uri = "file://generated-artifacts/babelseeker-promo-music.mp3"
+type = "audio"
+title = "BabelSeeker promo score"
+description = "Generated music: Original instrumental score for a 64-second uplifting global discovery-game promo: curious plucked marimba and piano opening, playful percussive pulse, warm synth bass and orchestral…"
