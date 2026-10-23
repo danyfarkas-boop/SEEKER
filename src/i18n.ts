@@ -41,6 +41,112 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
   { code: 'sr', flag: '🇷🇸', nativeName: 'Српски', englishName: 'Serbian', bcp47: 'sr-RS' },
 ];
 
+export const LANGUAGE_DOWNLOAD_MESSAGES: Record<
+  string,
+  { error: string; retry: string }
+> = {
+  ro: {
+    error: 'Nu s-a putut descărca limba selectată. Limba și jocul actuale au rămas neschimbate. Verifică conexiunea și încearcă din nou.',
+    retry: 'Reîncearcă descărcarea',
+  },
+  en: {
+    error: 'The selected language could not be downloaded. Your current language and game are unchanged. Check your connection and try again.',
+    retry: 'Retry download',
+  },
+  es: {
+    error: 'No se pudo descargar el idioma seleccionado. El idioma actual y la partida no han cambiado. Comprueba tu conexión e inténtalo de nuevo.',
+    retry: 'Reintentar descarga',
+  },
+  fr: {
+    error: 'Impossible de télécharger la langue sélectionnée. La langue actuelle et la partie n’ont pas changé. Vérifiez votre connexion et réessayez.',
+    retry: 'Réessayer le téléchargement',
+  },
+  de: {
+    error: 'Die ausgewählte Sprache konnte nicht geladen werden. Deine aktuelle Sprache und dein Spiel bleiben unverändert. Prüfe die Verbindung und versuche es erneut.',
+    retry: 'Download erneut versuchen',
+  },
+  it: {
+    error: 'Impossibile scaricare la lingua selezionata. La lingua attuale e la partita non sono cambiate. Controlla la connessione e riprova.',
+    retry: 'Riprova a scaricare',
+  },
+  pt: {
+    error: 'Não foi possível transferir o idioma selecionado. O idioma atual e o jogo não foram alterados. Verifique a ligação e tente novamente.',
+    retry: 'Tentar transferir novamente',
+  },
+  hu: {
+    error: 'A kiválasztott nyelv letöltése nem sikerült. A jelenlegi nyelv és a játék változatlan maradt. Ellenőrizd a kapcsolatot, majd próbáld újra.',
+    retry: 'Letöltés újra',
+  },
+  pl: {
+    error: 'Nie udało się pobrać wybranego języka. Obecny język i gra pozostały bez zmian. Sprawdź połączenie i spróbuj ponownie.',
+    retry: 'Ponów pobieranie',
+  },
+  nl: {
+    error: 'De gekozen taal kon niet worden gedownload. Je huidige taal en spel zijn ongewijzigd. Controleer je verbinding en probeer het opnieuw.',
+    retry: 'Download opnieuw proberen',
+  },
+  tr: {
+    error: 'Seçilen dil indirilemedi. Mevcut diliniz ve oyununuz değişmedi. Bağlantınızı kontrol edip tekrar deneyin.',
+    retry: 'İndirmeyi yeniden dene',
+  },
+  el: {
+    error: 'Δεν ήταν δυνατή η λήψη της επιλεγμένης γλώσσας. Η τρέχουσα γλώσσα και το παιχνίδι δεν άλλαξαν. Ελέγξτε τη σύνδεσή σας και δοκιμάστε ξανά.',
+    retry: 'Επανάληψη λήψης',
+  },
+  ru: {
+    error: 'Не удалось загрузить выбранный язык. Текущий язык и игра не изменились. Проверьте подключение и попробуйте ещё раз.',
+    retry: 'Повторить загрузку',
+  },
+  uk: {
+    error: 'Не вдалося завантажити вибрану мову. Поточна мова та гра не змінилися. Перевірте з’єднання й спробуйте ще раз.',
+    retry: 'Повторити завантаження',
+  },
+  ar: {
+    error: 'تعذّر تنزيل اللغة المحددة. لم تتغير اللغة الحالية أو اللعبة. تحقق من اتصالك وحاول مرة أخرى.',
+    retry: 'إعادة محاولة التنزيل',
+  },
+  he: {
+    error: 'לא ניתן להוריד את השפה שנבחרה. השפה הנוכחית והמשחק לא השתנו. בדקו את החיבור ונסו שוב.',
+    retry: 'ניסיון הורדה מחדש',
+  },
+  hi: {
+    error: 'चुनी गई भाषा डाउनलोड नहीं हो सकी। आपकी मौजूदा भाषा और गेम में कोई बदलाव नहीं हुआ। कनेक्शन जाँचें और फिर कोशिश करें।',
+    retry: 'डाउनलोड फिर से करें',
+  },
+  zh: {
+    error: '无法下载所选语言。当前语言和游戏均未更改。请检查网络连接后重试。',
+    retry: '重新下载',
+  },
+  ja: {
+    error: '選択した言語をダウンロードできませんでした。現在の言語とゲームは変更されていません。接続を確認して再試行してください。',
+    retry: 'ダウンロードを再試行',
+  },
+  ko: {
+    error: '선택한 언어를 다운로드할 수 없습니다. 현재 언어와 게임은 변경되지 않았습니다. 연결을 확인하고 다시 시도하세요.',
+    retry: '다운로드 다시 시도',
+  },
+  sv: {
+    error: 'Det gick inte att ladda ner det valda språket. Ditt nuvarande språk och spel är oförändrade. Kontrollera anslutningen och försök igen.',
+    retry: 'Försök ladda ner igen',
+  },
+  cs: {
+    error: 'Vybraný jazyk se nepodařilo stáhnout. Aktuální jazyk i hra zůstaly beze změny. Zkontrolujte připojení a zkuste to znovu.',
+    retry: 'Zkusit stáhnout znovu',
+  },
+  bg: {
+    error: 'Избраният език не може да бъде изтеглен. Текущият език и играта не са променени. Проверете връзката си и опитайте отново.',
+    retry: 'Опитай изтеглянето отново',
+  },
+  sr: {
+    error: 'Izabrani jezik nije moguće preuzeti. Trenutni jezik i igra nisu promenjeni. Proverite vezu i pokušajte ponovo.',
+    retry: 'Pokušaj ponovo da preuzmeš',
+  },
+};
+
+export function getLanguageDownloadMessages(languageCode: string) {
+  return LANGUAGE_DOWNLOAD_MESSAGES[languageCode] || LANGUAGE_DOWNLOAD_MESSAGES.en;
+}
+
 export interface UITranslations {
   round: string;
   joinTitle: string;

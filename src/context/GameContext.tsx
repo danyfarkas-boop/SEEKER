@@ -39,6 +39,7 @@ import {
   UITranslations,
   getTranslations,
   getLanguageByCode,
+  getLanguageDownloadMessages,
 } from '../i18n';
 import {
   PlayerMasteryState,
@@ -725,6 +726,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
     return 'ro';
   });
+  const [languageLoadErrorCode, setLanguageLoadErrorCode] = useState<string | null>(null);
+  const [languageLoadingCode, setLanguageLoadingCode] = useState<string | null>(null);
+  const languageRequestIdRef = useRef(0);
 
   const currentLanguage = getLanguageByCode(languageCode);
   useEffect(() => {
@@ -1033,7 +1037,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const setLanguage = async (code: string) => {
     const langObj = getLanguageByCode(code);
-    await loadLocale(langObj.code);
+    const requestId = ++languageRequestIdRef.current;
+    setLanguageLoadErrorCode(null);
+    setLanguageLoadingCode(langObj.code);
+    try {
+      await loadLocale(langObj.code);
+    } catch {
+      if (requestId === languageRequestIdRef.current) {
+        setLanguageLoadErrorCode(langObj.code);
+        setLanguageLoadingCode(null);
+      }
+      return;
+    }
+    if (requestId !== languageRequestIdRef.current) return;
+    setLanguageLoadingCode(null);
     const newT = getTranslations(langObj.code);
     languageCodeRef.current = langObj.code;
     setLanguageCode(langObj.code);
@@ -2495,6 +2512,27 @@ export function GameProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
+      {languageLoadErrorCode && (() => {
+        const messages = getLanguageDownloadMessages(languageCode);
+        return (
+          <div
+            role="alert"
+            aria-live="assertive"
+            dir={currentLanguage.dir || 'ltr'}
+            className="fixed bottom-4 left-4 right-4 z-[1300] mx-auto flex max-w-xl flex-col gap-3 rounded-2xl border border-amber-400/50 bg-slate-950 p-4 text-white shadow-2xl sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="text-sm leading-relaxed">{messages.error}</p>
+            <button
+              type="button"
+              disabled={languageLoadingCode !== null}
+              onClick={() => void setLanguage(languageLoadErrorCode)}
+              className="min-h-[40px] shrink-0 rounded-xl bg-amber-400 px-4 py-2 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-300 disabled:cursor-wait disabled:opacity-60"
+            >
+              {messages.retry}
+            </button>
+          </div>
+        );
+      })()}
     </GameContext.Provider>
     </TextLocaleContext.Provider>
   );
