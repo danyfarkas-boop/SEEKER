@@ -16,6 +16,7 @@ import {
 // prebundles this entry; importing its context from source would create a second
 // context instance and make the renderer use the default Romanian language.
 import { TextLocaleContext } from '@/locales/jsx-runtime';
+import { loadLocale } from '../locales/text';
 import { GameState, Reaction, Player, RoomMode, RoomSummary } from '../types';
 import {
   geminiHide,
@@ -1032,6 +1033,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const setLanguage = async (code: string) => {
     const langObj = getLanguageByCode(code);
+    await loadLocale(langObj.code);
     const newT = getTranslations(langObj.code);
     languageCodeRef.current = langObj.code;
     setLanguageCode(langObj.code);

@@ -9,26 +9,25 @@ import { aiMessage } from './locales/ai-messages';
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback } from 'react';
 import {
   GameProvider,
   useGame,
   getWinningPinSummary,
   buildBabelTravelSearchUrl,
 } from './context/GameContext';
-import GameMap from './components/GameMap';
-import FreeGameMap from './components/FreeGameMap';
-import GameSidebar from './components/GameSidebar';
-import StreetView from './components/StreetView';
-import FreeLocationClue from './components/FreeLocationClue';
-import AmbientMusicPlayer from './components/AmbientMusicPlayer';
-import AudioPlaybackNotice from './components/AudioPlaybackNotice';
-import ZapiCountdownOverlay from './components/ZapiCountdownOverlay';
-import BabelTravelModal from './components/BabelTravelModal';
-import BabelTravelItineraryModal from './components/BabelTravelItineraryModal';
-import ZapiPostRoundModal from './components/ZapiPostRoundModal';
+const GameMap = lazy(() => import('./components/GameMap'));
+const FreeGameMap = lazy(() => import('./components/FreeGameMap'));
+const GameSidebar = lazy(() => import('./components/GameSidebar'));
+const StreetView = lazy(() => import('./components/StreetView'));
+const FreeLocationClue = lazy(() => import('./components/FreeLocationClue'));
+const AudioPlaybackNotice = lazy(() => import('./components/AudioPlaybackNotice'));
+const ZapiCountdownOverlay = lazy(() => import('./components/ZapiCountdownOverlay'));
+const BabelTravelModal = lazy(() => import('./components/BabelTravelModal'));
+const BabelTravelItineraryModal = lazy(() => import('./components/BabelTravelItineraryModal'));
+const ZapiPostRoundModal = lazy(() => import('./components/ZapiPostRoundModal'));
+const GoogleMapsProvider = lazy(() => import('./components/GoogleMapsProvider'));
 import { getMasteryLevelSpec } from './data/zapiProfessorCatalog';
-import { APIProvider } from '@vis.gl/react-google-maps';
 import {
   MapPin,
   SlidersHorizontal,
@@ -982,6 +981,10 @@ function ResponsiveWorkspace({
   const {
     gameState,
     playerId,
+    isBabelModalOpen,
+    isTravelListModalOpen,
+    isPostRoundProfessorOpen,
+    zapiSpotlight,
     mobileTab,
     setMobileTab,
     mobileControlsPosition,
@@ -1008,6 +1011,21 @@ function ResponsiveWorkspace({
     setIsPostRoundProfessorOpen,
     setPostRoundStep,
   } = useGame();
+  const [hasOpenedBabelModal, setHasOpenedBabelModal] = useState(false);
+  const [hasOpenedItineraryModal, setHasOpenedItineraryModal] = useState(false);
+  const [hasOpenedPostRoundModal, setHasOpenedPostRoundModal] = useState(false);
+
+  useEffect(() => {
+    if (isBabelModalOpen) setHasOpenedBabelModal(true);
+  }, [isBabelModalOpen]);
+
+  useEffect(() => {
+    if (isTravelListModalOpen) setHasOpenedItineraryModal(true);
+  }, [isTravelListModalOpen]);
+
+  useEffect(() => {
+    if (isPostRoundProfessorOpen) setHasOpenedPostRoundModal(true);
+  }, [isPostRoundProfessorOpen]);
   const activeLevelSpec = getMasteryLevelSpec(masteryState.currentLevel);
 
   const currentPlayer = gameState?.players[playerId || ''];
@@ -1052,16 +1070,32 @@ function ResponsiveWorkspace({
       }`}
     >
       {/* 5 -> 1 Countdown Overlay with ZAPI Voice & Text (at Start, Confirmations 1 & 2, and Final 3rd Confirmation Reveal) */}
-      <ZapiCountdownOverlay />
+      {zapiSpotlight?.active && (
+        <Suspense fallback={null}>
+          <ZapiCountdownOverlay />
+        </Suspense>
+      )}
 
       {/* Separate Settings & BABEL.TRAVEL Account/Logout Menu */}
-      <BabelTravelModal onOpenAdminModal={onOpenKeyModal} />
+      {hasOpenedBabelModal && (
+        <Suspense fallback={null}>
+          <BabelTravelModal onOpenAdminModal={onOpenKeyModal} />
+        </Suspense>
+      )}
 
       {/* 10-Round Discovered Destinations List, Custom Circuit Builder & BABEL.TRAVEL Search Modal */}
-      <BabelTravelItineraryModal />
+      {hasOpenedItineraryModal && (
+        <Suspense fallback={null}>
+          <BabelTravelItineraryModal />
+        </Suspense>
+      )}
 
       {/* Post-Round Superprofesoara ZAPI Window (Step 1 Explanation + Photos + Official Sources, Step 2 Three Questions + 3 Presets, Step 3 3D English Badges & Mastery Level) */}
-      <ZapiPostRoundModal />
+      {hasOpenedPostRoundModal && (
+        <Suspense fallback={null}>
+          <ZapiPostRoundModal />
+        </Suspense>
+      )}
 
       {/* Compact Mobile Top Header (Only on < 768px phones) */}
       <header
@@ -1126,7 +1160,9 @@ function ResponsiveWorkspace({
           isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'
         }`}
       >
-        <GameSidebar onResetKey={onOpenKeyModal} mapMode={mapMode} />
+        <Suspense fallback={null}>
+          <GameSidebar onResetKey={onOpenKeyModal} mapMode={mapMode} />
+        </Suspense>
       </aside>
 
       {/* Main Content Stage (Supports swapMapPosition for Administrator!) */}
@@ -1148,11 +1184,13 @@ function ResponsiveWorkspace({
               isDarkMode ? 'border-slate-800 bg-slate-900' : 'border-slate-200/80 bg-white'
             }`}
           >
-            {mapMode === 'google' ? (
-              <GameMap onResetKey={onOpenKeyModal} onFallbackToFreeMode={onFallbackToFreeMode} />
-            ) : (
-              <FreeGameMap />
-            )}
+            <Suspense fallback={null}>
+              {mapMode === 'google' ? (
+                <GameMap onResetKey={onOpenKeyModal} onFallbackToFreeMode={onFallbackToFreeMode} />
+              ) : (
+                <FreeGameMap />
+              )}
+            </Suspense>
           </div>
         </div>
 
@@ -1169,9 +1207,13 @@ function ResponsiveWorkspace({
             <div className="flex-1 min-h-0 w-full relative overflow-hidden bg-slate-950">
               {gameState?.hiderLocation &&
                 (mapMode === 'google' ? (
-                  <StreetView location={gameState.hiderLocation} />
+                  <Suspense fallback={null}>
+                    <StreetView location={gameState.hiderLocation} />
+                  </Suspense>
                 ) : (
-                  <FreeLocationClue location={gameState.hiderLocation} />
+                  <Suspense fallback={null}>
+                    <FreeLocationClue location={gameState.hiderLocation} />
+                  </Suspense>
                 ))}
             </div>
 
@@ -1393,7 +1435,9 @@ function ResponsiveWorkspace({
               isDarkMode ? 'bg-slate-950' : 'bg-white'
             }`}
           >
-            <GameSidebar onResetKey={onOpenKeyModal} mapMode={mapMode} />
+            <Suspense fallback={null}>
+              <GameSidebar onResetKey={onOpenKeyModal} mapMode={mapMode} />
+            </Suspense>
           </div>
         )}
       </main>
@@ -1490,7 +1534,9 @@ export default function App() {
         <div className="flex min-h-[44px] shrink-0 w-full items-center justify-center border-b border-amber-300/30 bg-slate-950 px-3 text-center text-[10px] leading-snug text-amber-100 sm:text-[11px]">
           <GameAiNotice />
         </div>
-        <AudioPlaybackNotice />
+        <Suspense fallback={null}>
+          <AudioPlaybackNotice />
+        </Suspense>
         {fallbackNotice && (
           <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[1000] max-w-xl w-[calc(100%-24px)] bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl border border-slate-700 flex items-center justify-between gap-3 text-xs sm:text-sm">
             <span>{fallbackNotice}</span>
@@ -1506,13 +1552,15 @@ export default function App() {
         )}
 
         {mapMode === 'google' && apiKey ? (
-          <APIProvider apiKey={apiKey}>
-            <ResponsiveWorkspace
-              mapMode="google"
-              onOpenKeyModal={handleOpenAdminModal}
-              onFallbackToFreeMode={handleFallbackToFreeMode}
-            />
-          </APIProvider>
+          <Suspense fallback={null}>
+            <GoogleMapsProvider apiKey={apiKey}>
+              <ResponsiveWorkspace
+                mapMode="google"
+                onOpenKeyModal={handleOpenAdminModal}
+                onFallbackToFreeMode={handleFallbackToFreeMode}
+              />
+            </GoogleMapsProvider>
+          </Suspense>
         ) : (
           <ResponsiveWorkspace
             mapMode="free"
