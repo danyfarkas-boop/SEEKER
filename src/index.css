@@ -1,0 +1,31 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior: none;
+}
+
+/* Direction applies to the complete workspace, not just the menu. Leaflet and
+   coordinate/number controls retain their geographic left-to-right orientation. */
+html[dir="rtl"] .leaflet-container { direction: ltr; }
+html[dir="rtl"] input[type="email"],
+html[dir="rtl"] input[type="number"] { direction: ltr; }
+button, [role="status"], p { overflow-wrap: anywhere; }
+html:lang(zh), html:lang(ja), html:lang(ko) { line-break: strict; word-break: normal; }
+html:lang(ar), html:lang(he), html:lang(hi), html:lang(zh), html:lang(ja), html:lang(ko) {
+  --font-display: system-ui, sans-serif;
+  --font-sans: system-ui, sans-serif;
+}
+
+h1, h2, h3, h4, h5, h6, .font-display {
+  font-family: var(--font-display);
+}
