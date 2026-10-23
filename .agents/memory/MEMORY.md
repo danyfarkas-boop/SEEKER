@@ -1,1 +1,2 @@
 - [Private group playtest](private-playtest.md) — user needs a protected tester URL without editor or server-source access.
+- [Mobile beta browser tests](mobile-beta-browser-tests.md) — run the authenticated beta flow against the production build; isolate optional media dependencies without weakening beta access.

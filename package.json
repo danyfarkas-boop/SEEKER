@@ -12,7 +12,8 @@
     "start": "node preview/launch-beta.mjs",
     "dev": "pnpm run build && pnpm start",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test preview/game-ai.test.ts preview/beta-access.test.ts"
+    "test": "tsx --test preview/game-ai.test.ts preview/beta-access.test.ts",
+    "test:e2e:mobile": "pnpm run build && playwright test --config preview/playwright.config.ts"
   },
   "dependencies": {
     "@google/genai": "1.52.0",
@@ -84,5 +85,8 @@
     "vite": "7.3.6",
     "wouter": "3.11.0",
     "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1"
   }
 }
