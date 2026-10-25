@@ -45,7 +45,7 @@ test("beta denies the game, API, media and source paths before login", async () 
     const login = await f.get("/");
     assert.equal(login.status, 200);
     assert.match(await login.text(), /Private playtest/);
-    for (const path of ["/api/rooms", "/assets/test.js", "/audio/intro.wav", "/server.ts", "/.env", "/src/App.tsx"]) {
+    for (const path of ["/api/rooms", "/assets/test.js", "/audio/intro.wav", "/locales/he.json", "/server.ts", "/.env", "/src/App.tsx"]) {
       assert.equal((await f.get(path)).status, 401);
     }
     assert.equal((await f.get("/healthz")).status, 200);

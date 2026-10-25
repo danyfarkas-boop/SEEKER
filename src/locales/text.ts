@@ -6,31 +6,6 @@ const dictionaries = new Map<string, Dictionary>();
 const translatedValues = new Map<string, Set<string>>();
 const reverse = new Map<string, string>();
 const patterns = new Map<string, { source: string; indices: number[]; regex: RegExp }[]>();
-const localeLoaders: Record<string, () => Promise<{ default: Dictionary }>> = {
-  en: () => import('./catalogs/en.json'),
-  es: () => import('./catalogs/es.json'),
-  fr: () => import('./catalogs/fr.json'),
-  de: () => import('./catalogs/de.json'),
-  it: () => import('./catalogs/it.json'),
-  pt: () => import('./catalogs/pt.json'),
-  hu: () => import('./catalogs/hu.json'),
-  pl: () => import('./catalogs/pl.json'),
-  nl: () => import('./catalogs/nl.json'),
-  tr: () => import('./catalogs/tr.json'),
-  el: () => import('./catalogs/el.json'),
-  ru: () => import('./catalogs/ru.json'),
-  uk: () => import('./catalogs/uk.json'),
-  ar: () => import('./catalogs/ar.json'),
-  he: () => import('./catalogs/he.json'),
-  hi: () => import('./catalogs/hi.json'),
-  zh: () => import('./catalogs/zh.json'),
-  ja: () => import('./catalogs/ja.json'),
-  ko: () => import('./catalogs/ko.json'),
-  sv: () => import('./catalogs/sv.json'),
-  cs: () => import('./catalogs/cs.json'),
-  bg: () => import('./catalogs/bg.json'),
-  sr: () => import('./catalogs/sr.json'),
-};
 
 function addDictionary(code: string, dictionary: Dictionary) {
   if (dictionaries.has(code)) return;
@@ -53,9 +28,18 @@ export function formatNumber(value: number, language: string) {
 export async function loadLocale(language: string): Promise<void> {
   if (dictionaries.has(language)) return;
   if (!isLocale(language)) throw new Error(`Unsupported language: ${language}`);
-  const loader = localeLoaders[language];
-  if (!loader) throw new Error(`Missing translation catalog for language: ${language}`);
-  const { default: dictionary } = await loader();
+  const catalogPath = import.meta.env.DEV
+    ? `src/locales/catalogs/${language}.json`
+    : `locales/${language}.json`;
+  const catalogUrl = new URL(catalogPath, document.baseURI);
+  const response = await fetch(catalogUrl, { cache: 'no-store', credentials: 'same-origin' });
+  if (!response.ok) {
+    throw new Error(`Could not download ${language} translation catalog (${response.status}).`);
+  }
+  const dictionary = await response.json() as Dictionary;
+  if (!dictionary || typeof dictionary !== 'object' || Array.isArray(dictionary)) {
+    throw new Error(`Invalid translation catalog: ${language}`);
+  }
   addDictionary(language, dictionary);
 }
 

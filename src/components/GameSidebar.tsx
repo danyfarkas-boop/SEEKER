@@ -1518,6 +1518,7 @@ export default function GameSidebar({
 
                 <button
                   type="button"
+                  data-testid="game-start-button"
                   onClick={startGame}
                   className={`w-full min-h-[54px] font-extrabold py-4 px-5 rounded-2xl transition-all active:scale-[0.99] flex items-center justify-center gap-2 text-sm lg:text-base whitespace-nowrap cursor-pointer ${
                     activeSegmentInfo?.segment.id === 'start_btn'

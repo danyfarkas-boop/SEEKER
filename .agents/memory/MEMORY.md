@@ -4,3 +4,4 @@
 - [Beta session revocation](beta-session-revocation.md) — current beta sessions and logout revocations are process-local; shared deployment needs a shared signing key and revocation store.
 - [Video framing](video-framing.md) — landscape promos must fill native 16:9 frames; no portrait footage with blurred side panels.
 - [Product audience](product-audience.md) — all-age game with Gen Z-led promotion; cheerful 3D ZAPI searches in real Earth cities.
+- [Retryable locale downloads](retryable-locale-downloads.md) — failed browser module imports can stay cached; use fresh same-origin requests for catalogs that need in-session retry.

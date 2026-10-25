@@ -11,9 +11,9 @@ let appProcess: ChildProcess | undefined;
 let appUrl: string;
 const betaUrl = () => `${appUrl}${betaBasePath}`;
 
-function makeSilentWave(): Buffer {
+function makeSilentWave(durationSeconds = 2): Buffer {
   const sampleRate = 8_000;
-  const samples = Buffer.alloc(sampleRate * 2);
+  const samples = Buffer.alloc(sampleRate * durationSeconds);
   const wave = Buffer.alloc(44 + samples.length);
   wave.write("RIFF", 0);
   wave.writeUInt32LE(36 + samples.length, 4);
@@ -357,7 +357,7 @@ async function placeAndConfirmPin(page: Page) {
   await expect(page.getByText("#1✓", { exact: true })).toBeVisible();
 }
 
-async function stubOptionalDependencies(page: Page) {
+async function stubOptionalDependencies(page: Page, audioDurationSeconds = 2) {
   // Keep the UI flow independent of live map-tile availability.
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -365,7 +365,11 @@ async function stubOptionalDependencies(page: Page) {
       ? `/${url.pathname.slice(betaBasePath.length)}`
       : url.pathname;
     if (path.startsWith("/audio/") || path === "/api/tts-stream") {
-      await route.fulfill({ status: 200, contentType: "audio/wav", body: makeSilentWave() });
+      await route.fulfill({
+        status: 200,
+        contentType: "audio/wav",
+        body: makeSilentWave(audioDurationSeconds),
+      });
       return;
     }
     if (path.endsWith("/api/gemini/hint")) {
@@ -424,6 +428,95 @@ async function startAuthenticatedRound(page: Page, viewport: { width: number; he
   return page.locator(".leaflet-container").first();
 }
 
+test("a failed language download preserves the waiting game and audio, then retries without reload", async ({ page }) => {
+  test.setTimeout(30_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    const state = { pauseCalls: 0, playCalls: 0, audio: null as HTMLMediaElement | null };
+    (window as any).__languageDownloadAudio = state;
+    const originalPause = HTMLMediaElement.prototype.pause;
+    const originalPlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.pause = function () {
+      state.pauseCalls += 1;
+      return originalPause.call(this);
+    };
+    HTMLMediaElement.prototype.play = function () {
+      state.playCalls += 1;
+      state.audio = this;
+      return originalPlay.call(this);
+    };
+  });
+  await stubOptionalDependencies(page, 30);
+
+  let failHebrewDownload = true;
+  let hebrewDownloadRequests = 0;
+  await page.route("**/locales/he.json", async route => {
+    hebrewDownloadRequests += 1;
+    if (failHebrewDownload) {
+      failHebrewDownload = false;
+      await route.fulfill({ status: 503, contentType: "text/javascript", body: "" });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto(appUrl);
+  await page.locator("#password").fill(betaPassword!);
+  await page.getByRole("button", { name: "Enter game", exact: true }).click();
+  await expect(page.getByRole("combobox").first()).toBeVisible();
+  await page.getByRole("combobox").first().selectOption("ro");
+  await page.getByRole("button", { name: "Intră în Joc" }).click();
+  await expect(page.getByTestId("game-start-button").first()).toBeVisible();
+
+  const languageSelector = page.locator("select[aria-label]").first();
+  await languageSelector.selectOption("ar", { timeout: 5_000 });
+  await expect(page.locator("html")).toHaveAttribute("lang", "ar-SA");
+  await page.waitForFunction(() => {
+    const state = (window as any).__languageDownloadAudio;
+    return state.audio && !state.audio.paused;
+  });
+  const audioBeforeFailure = await page.evaluate(() => {
+    const state = (window as any).__languageDownloadAudio;
+    return {
+      pauseCalls: state.pauseCalls,
+      playCalls: state.playCalls,
+      src: state.audio?.currentSrc || state.audio?.src,
+      currentTime: state.audio?.currentTime,
+      paused: state.audio?.paused,
+    };
+  });
+
+  await languageSelector.selectOption("he");
+  const errorBanner = page.getByRole("alert");
+  await expect(errorBanner).toContainText("تعذّر تنزيل اللغة المحددة");
+  await expect(errorBanner).toHaveAttribute("dir", "rtl");
+  await expect(languageSelector).toHaveValue("ar");
+  await expect(page.getByTestId("game-start-button").first()).toBeVisible();
+  const audioAfterFailure = await page.evaluate(() => {
+    const state = (window as any).__languageDownloadAudio;
+    return {
+      pauseCalls: state.pauseCalls,
+      playCalls: state.playCalls,
+      src: state.audio?.currentSrc || state.audio?.src,
+      currentTime: state.audio?.currentTime,
+      paused: state.audio?.paused,
+    };
+  });
+  expect(audioAfterFailure.pauseCalls).toBe(audioBeforeFailure.pauseCalls);
+  expect(audioAfterFailure.playCalls).toBe(audioBeforeFailure.playCalls);
+  expect(audioAfterFailure.src).toBe(audioBeforeFailure.src);
+  expect(audioAfterFailure.paused).toBe(false);
+  expect(audioAfterFailure.currentTime).toBeGreaterThanOrEqual(audioBeforeFailure.currentTime);
+
+  const gameUrl = page.url();
+  await page.getByRole("button", { name: "إعادة محاولة التنزيل" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "he-IL");
+  await expect(languageSelector).toHaveValue("he");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByTestId("game-start-button").first()).toBeVisible();
+  expect(page.url()).toBe(gameUrl);
+});
+
 test("beta language works without JavaScript, with keyboard selection and on narrow RTL screens", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, locale: "ro-RO", viewport: { width: 320, height: 568 } });
   const page = await context.newPage();
@@ -470,7 +563,7 @@ test("beta language works without JavaScript, with keyboard selection and on nar
       await page.setViewportSize({ width: 320, height: 568 });
     }
     expect(requests.every(url => ["/", "/beta/login"].includes(new URL(url).pathname))).toBe(true);
-    for (const path of ["/api/rooms", "/assets/test.js", "/audio/intro.wav", "/server.ts", "/src/i18n.ts", "/.env"]) {
+    for (const path of ["/api/rooms", "/assets/test.js", "/audio/intro.wav", "/locales/he.json", "/server.ts", "/src/i18n.ts", "/.env"]) {
       expect((await page.request.get(`${appUrl}${path}`)).status()).toBe(401);
     }
     await page.goto(`${appUrl}/?lang=unsupported`);
