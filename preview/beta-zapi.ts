@@ -1,12 +1,16 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 // This tiny derivative of the existing storybook illustration is embedded in
 // the gate HTML; it is never exposed through a pre-authentication asset route.
 const zapiImage = `data:image/jpeg;base64,${readFileSync(join(dirname(fileURLToPath(import.meta.url)), "beta-zapi-fairy.jpg")).toString("base64")}`;
+export const betaZapiScript = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "beta-zapi-controller.js"), "utf8");
+export const betaZapiScriptHash = createHash("sha256").update(betaZapiScript).digest("base64");
 
 export const betaZapiMarkup = `
+<div class="beta-zapi-rest" aria-hidden="true"></div>
 <div class="beta-zapi-flight" aria-hidden="true">
 <svg class="beta-zapi-art" viewBox="0 0 1000 1050" xmlns="http://www.w3.org/2000/svg" focusable="false">
 <defs>
@@ -27,6 +31,8 @@ export const betaZapiMarkup = `
     <stop stop-color="#d9f4ff"/><stop offset=".42" stop-color="#38bdf8"/>
     <stop offset=".76" stop-color="#34d399"/><stop offset="1" stop-color="#fde047"/>
   </linearGradient>
+  <clipPath id="betaEyeLeft"><ellipse cx="474" cy="383" rx="35" ry="20"/></clipPath>
+  <clipPath id="betaEyeRight"><ellipse cx="573" cy="383" rx="35" ry="20"/></clipPath>
 </defs>
 <g fill="url(#betaZapiWing)" stroke="#fef08a" stroke-width="8" stroke-linejoin="round">
   <path d="M415 535 C275 385 70 250 30 340 C0 410 105 560 250 610 C330 635 390 590 415 535Z"/>
@@ -39,13 +45,24 @@ export const betaZapiMarkup = `
   <path d="M410 620 C320 680 250 750 220 795 M590 620 C680 680 750 750 780 795"/>
 </g>
 <image href="${zapiImage}" x="0" y="0" width="1000" height="1000" preserveAspectRatio="xMidYMid slice" mask="url(#betaZapiBody)"/>
+<!-- Opaque eye beds replace (rather than duplicate) the raster eyes. -->
+<g stroke="#b97552" stroke-width="5">
+  <ellipse cx="474" cy="383" rx="42" ry="29" fill="#f5cfaa"/>
+  <ellipse cx="573" cy="383" rx="42" ry="29" fill="#f5cfaa"/>
+  <ellipse cx="474" cy="383" rx="35" ry="20" fill="#fff8ed"/>
+  <ellipse cx="573" cy="383" rx="35" ry="20" fill="#fff8ed"/>
+</g>
+<g fill="#27776d">
+  <g clip-path="url(#betaEyeLeft)"><g class="beta-zapi-pupil"><ellipse cx="474" cy="383" rx="13" ry="17"/><ellipse cx="474" cy="383" rx="7" ry="13" fill="#102b36"/><circle cx="469" cy="378" r="4" fill="white"/></g></g>
+  <g clip-path="url(#betaEyeRight)"><g class="beta-zapi-pupil"><ellipse cx="573" cy="383" rx="13" ry="17"/><ellipse cx="573" cy="383" rx="7" ry="13" fill="#102b36"/><circle cx="568" cy="378" r="4" fill="white"/></g></g>
+</g>
 <circle class="beta-wand-point" cx="222" cy="348" r="1" opacity="0"/>
 </svg>
 </div>`;
 
 export const betaZapiStyles = `
 .beta-gate form{display:contents}
-.beta-gate{grid-template-areas:"brand" "subtitle" "language-label" "language-target" "apply" "instructions" "error" "password-label" "password-target" "enter" "note"}
+.beta-gate{grid-template-areas:"rest" "brand" "subtitle" "language-label" "language-target" "apply" "instructions" "error" "password-label" "password-target" "enter" "note"}
 .beta-gate .beta-brand{grid-area:brand}
 .beta-gate .beta-subtitle{grid-area:subtitle}
 .beta-gate .beta-language-label{grid-area:language-label}
@@ -61,29 +78,14 @@ export const betaZapiStyles = `
 .beta-gate .beta-target select,.beta-gate .beta-target input{display:block}
 .beta-gate .beta-target::after{content:"";position:absolute;inset:-2px;border:2px solid #fff;border-radius:12px;box-shadow:0 0 14px #ffffff70,inset 0 0 8px #ffffff24;opacity:0;pointer-events:none;z-index:2}
 .beta-gate .beta-language-target select,.beta-gate .beta-password-target input{height:52px}
-.beta-gate .beta-zapi-flight{grid-column:1;grid-row:language-target-start / password-target-end;position:relative;align-self:stretch;z-index:4;pointer-events:none}
-.beta-gate .beta-zapi-art{position:absolute;top:-20.8px;left:calc(100% - 77.8px);width:100px;height:105px;overflow:visible;pointer-events:none;opacity:1;filter:drop-shadow(0 3px 9px rgba(255,221,120,.32));--beta-zapi-mirror:-1;transform:scaleX(var(--beta-zapi-mirror,-1));animation:betaZapiJourney 7.2s cubic-bezier(.24,.7,.2,1) 1 both}
-.beta-gate[dir="rtl"] .beta-zapi-art{left:-22.2px;--beta-zapi-mirror:1}
-.beta-gate .beta-language-target::after{animation:betaLanguageTouch 7.2s linear 1 both}
-.beta-gate .beta-password-target::after{animation:betaPasswordTouch 7.2s linear 1 both}
-@keyframes betaZapiJourney{
-  0%{top:-80px;opacity:1;transform:scaleX(var(--beta-zapi-mirror,-1))}
-  18%,32%{top:-20.8px;opacity:1}
-  70%,86%{top:calc(100% - 72.8px);opacity:1}
-  100%{top:calc(100% - 110px);opacity:1;transform:scaleX(var(--beta-zapi-mirror,-1))}
-}
-@keyframes betaLanguageTouch{
-  0%,17.99%{opacity:0}
-  18%,32%{opacity:1}
-  32.01%,100%{opacity:0}
-}
-@keyframes betaPasswordTouch{
-  0%,69.99%{opacity:0}
-  70%,86%{opacity:1}
-  86.01%,100%{opacity:0}
-}
+.beta-gate .beta-zapi-rest{grid-area:rest;height:110px}
+.beta-gate .beta-zapi-flight{position:fixed;inset:0;z-index:4;pointer-events:none;overflow:hidden}
+.beta-gate .beta-zapi-art{position:fixed;top:12px;right:12px;width:100px;height:105px;overflow:visible;pointer-events:none;opacity:1;filter:drop-shadow(0 3px 9px rgba(255,221,120,.32));transform:scaleX(-1)}
+.beta-gate[dir="rtl"] .beta-zapi-art{right:auto;left:12px;transform:none}
+.beta-gate .beta-target.beta-contact::after{opacity:1}
+.beta-zapi-dust{position:fixed;width:9px;height:9px;background:#fff3a5;clip-path:polygon(50% 0,62% 36%,100% 50%,62% 64%,50% 100%,38% 64%,0 50%,38% 36%);filter:drop-shadow(0 0 5px #fce68b);pointer-events:none}
 @media(prefers-reduced-motion:reduce){
-  .beta-gate .beta-zapi-art{animation:none;opacity:1}
-  .beta-gate .beta-target::after{animation:none;opacity:0}
+  .beta-gate .beta-target.beta-contact::after{opacity:0}
+  .beta-zapi-dust{display:none}
 }
 `;

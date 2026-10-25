@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import express from "express";
 import { mountBetaAccess } from "./beta-access";
 import { BETA_MESSAGES, betaDirection } from "./beta-messages";
+import { createHash } from "node:crypto";
 
 async function fixture(base = "/", maxRevokedSessions = 10_000, lockoutMs = 600_000) {
   const app = express();
@@ -152,7 +153,7 @@ test("revocation store overflow invalidates outstanding sessions instead of grow
   } finally { await f.close(); }
 });
 
-test("first visit ignores browser language and uses only English messages without scripts", async () => {
+test("first visit ignores browser language and uses only English messages", async () => {
   const f = await fixture();
   try {
     const response = await f.get("/");
@@ -163,7 +164,7 @@ test("first visit ignores browser language and uses only English messages withou
     for (const field of ["instructions", "password", "enter", "note", "language", "apply"] as const) {
       assert.ok(html.includes(BETA_MESSAGES.en[field]));
     }
-    assert.doesNotMatch(html, /Introdu parola|Test privat|<script|<link|\/assets\/|\/src\//);
+    assert.doesNotMatch(html, /Introdu parola|Test privat|<link|\/assets\/|\/src\//);
     assert.match(response.headers.get("content-security-policy")!, /default-src 'none'/);
     assert.equal(response.headers.get("cache-control"), "no-store");
   } finally { await f.close(); }
@@ -182,7 +183,7 @@ test("small beta catalog exactly matches the game's native language options", as
   }
 });
 
-test("ZAPI decoration is self-contained and does not expose game assets or enable scripts", async () => {
+test("ZAPI allows only its exact embedded controller and never exposes game resources", async () => {
   const f = await fixture();
   try {
     const response = await f.get("/");
@@ -190,13 +191,19 @@ test("ZAPI decoration is self-contained and does not expose game assets or enabl
     const csp = response.headers.get("content-security-policy")!;
     assert.match(csp, /default-src 'none'/);
     assert.match(csp, /img-src data:/);
-    assert.doesNotMatch(csp, /script-src|https:|img-src 'self'/);
-    assert.doesNotMatch(html, /<script|href="\/src\/|src="\/assets\//);
+    assert.doesNotMatch(csp, /https:|img-src 'self'|script-src 'unsafe-inline'|script-src 'self'|unsafe-eval/);
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    assert.equal(scripts.length, 1);
+    const hash = createHash("sha256").update(scripts[0][1]).digest("base64");
+    assert.ok(csp.includes(`script-src 'sha256-${hash}';`));
+    assert.ok(csp.includes("script-src-attr 'none'"));
+    assert.doesNotMatch(scripts[0][1], /\.value\b|fetch\(|XMLHttpRequest|localStorage|sessionStorage|sendBeacon/);
+    assert.doesNotMatch(html, /<script src=|href="\/src\/|src="\/assets\//);
     assert.match(html, /class="beta-zapi-flight" aria-hidden="true"/);
     assert.equal((html.match(/class="beta-zapi-art"/g) || []).length, 1);
     assert.match(html, /<image href="data:image\/jpeg;base64,/);
-    assert.ok(Buffer.byteLength(html) < 25_000, "The public gate must not embed the full game illustration");
-    for (const path of ["/preview/beta-zapi.ts", "/preview/beta-zapi-fairy.jpg", "/src/assets/images/zapi_storybook_fairy_1792622730957.jpg"]) {
+    assert.ok(Buffer.byteLength(html) < 35_000, "The public gate must stay small, not embed the full game illustration");
+    for (const path of ["/preview/beta-zapi-controller.js", "/preview/beta-zapi.ts", "/preview/beta-zapi-fairy.jpg", "/src/assets/images/zapi_storybook_fairy_1792622730957.jpg"]) {
       assert.equal((await f.get(path)).status, 401);
     }
   } finally { await f.close(); }
@@ -240,7 +247,7 @@ for (const language of Object.keys(BETA_MESSAGES) as (keyof typeof BETA_MESSAGES
       assert.ok(blockedHtml.includes(text.waitTime.replace("{seconds}", "600")));
       assert.doesNotMatch(blockedHtml, /wrong/);
       assert.ok(blockedHtml.includes(`name="lang" value="${language}"`));
-      assert.doesNotMatch(blockedHtml, /<script/);
+      assert.equal((blockedHtml.match(/<script>/g) || []).length, 1);
       assert.equal((await f.get("/assets/test.js", cookie)).status, 401);
       assert.equal((await f.get("/api/rooms", cookie)).status, 401);
     } finally { await f.close(); }
@@ -255,7 +262,7 @@ test("invalid, repeated or hostile language input safely falls back to English",
       const response = await f.get(`/?${query}`, "babelseeker_beta_language=fr");
       const html = await response.text();
       assert.match(html, /<html lang="en" dir="ltr">/);
-      assert.doesNotMatch(html, /<script/);
+      assert.equal((html.match(/<script>/g) || []).length, 1);
     }
     for (const cookie of ["", "babelseeker_beta_language=xx", "babelseeker_beta_language=%E0%A4",
       "babelseeker_beta_language=__proto__"]) {

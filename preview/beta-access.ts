@@ -1,7 +1,7 @@
 import express, { type Express, type Request, type Response } from "express";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { BETA_MESSAGES, betaLanguage, betaDirection, type BetaLanguage } from "./beta-messages";
-import { betaZapiMarkup, betaZapiStyles } from "./beta-zapi";
+import { betaZapiMarkup, betaZapiStyles, betaZapiScript, betaZapiScriptHash } from "./beta-zapi";
 
 const SESSION_SECONDS = 8 * 60 * 60;
 const MAX_REVOKED_SESSIONS = 10_000;
@@ -84,7 +84,7 @@ export function mountBetaAccess(app: Express, options: BetaOptions) {
   function loginPage(res: Response, language: BetaLanguage, status: 200 | 401 | 429 = 200, retryAfterSeconds = 0) {
     const text = BETA_MESSAGES[language];
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'sha256-${betaZapiScriptHash}'; script-src-attr 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
     return res.status(status).type("html").send(`<!doctype html>
 <html lang="${language}" dir="${betaDirection(language)}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>BabelSeeker — ${escapeHtml(text.title)}</title>
@@ -122,7 +122,7 @@ ${status !== 200 ? `<p role="alert" class="error beta-error">${escapeHtml(status
 <button class="beta-enter" type="submit">${escapeHtml(text.enter)}</button></form>
 <small class="beta-note">${escapeHtml(text.note)}</small>
 ${betaZapiMarkup}
-</main></html>`);
+</main><script>${betaZapiScript}</script></html>`);
   }
 
   app.get(`${base}healthz`, (_req, res) => res.json({ status: "ok" }));

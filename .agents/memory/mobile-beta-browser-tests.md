@@ -20,3 +20,9 @@ For map zoom assertions with stubbed external tiles, read Leaflet's actual zoom 
 **Why:** Empty stub responses leave no dependable decoded tile images, and zooming back to a cached level may issue no new tile request even though the map changed.
 
 **How to apply:** Observe the map's zoom-end state for zoom controls; use pane movement or center state to verify joystick panning.
+
+Chromium mobile emulation can emit a startup viewport resize with unchanged dimensions. Its viewport and media-preference events also arrive asynchronously even when Playwright's JavaScript clock is paused.
+
+**Why:** Treating every startup resize as user activity canceled the first decorative demonstration; advancing the fake clock before a media-change event arrived counted the idle delay from the wrong point.
+
+**How to apply:** Distinguish actual geometry changes from duplicate viewport notifications. In clock-driven browser tests, wait for the observable layout or preference response before advancing timers; retain a real-time check for animation progression.

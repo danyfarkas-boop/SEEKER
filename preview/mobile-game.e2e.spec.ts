@@ -167,6 +167,7 @@ test("valid beta session survives reload and logout returns the game and APIs to
   await page.getByRole("button", { name: "Enter game", exact: true }).click();
 
   await expect(page.getByRole("combobox").first()).toBeVisible();
+  await expect(page.locator(".beta-zapi-flight")).toHaveCount(0);
   expect((await page.request.get(`${appUrl}/api/rooms`)).ok()).toBe(true);
 
   await page.reload();
@@ -567,6 +568,7 @@ test("beta language works without JavaScript, with keyboard selection and on nar
   try {
     await page.goto(appUrl);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator(".beta-zapi-art")).toBeVisible();
     await expect(page.getByLabel("Language", { exact: true })).toHaveValue("en");
     await expect(page).toHaveTitle("BabelSeeker — Private playtest");
     await page.keyboard.press("Tab");
@@ -617,48 +619,54 @@ test("beta language works without JavaScript, with keyboard selection and on nar
   }
 });
 
-test("ZAPI's single wand lights each border only on contact, then leaves both unchanged", async ({ page }) => {
+test("ZAPI has real contact, a 2-second pause, dust, retreat and a 10-second idle wait", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T00:00:00Z"));
   for (const [language, width] of [["en", 1280], ["fr", 320], ["ar", 320], ["he", 390]] as const) {
-    await page.setViewportSize({ width, height: 844 });
+    await page.setViewportSize({ width, height: 1200 });
     const response = await page.goto(`${appUrl}/?lang=${language}`);
     expect(response!.headers()["content-security-policy"]).toContain("img-src data:");
     await expect(page.locator(".beta-zapi-art")).toHaveCount(1);
     await expect(page.locator(".beta-zapi-flight")).toHaveAttribute("aria-hidden", "true");
-    // Pause the real CSS timeline at deterministic checkpoints rather than
-    // relying on wall-clock sleeps or slowing down the gate's native forms.
-    const frame = async (time: number) => page.evaluate(async time => {
-      const animations = document.getAnimations();
-      if (animations.length !== 3) throw new Error(`Expected 3 CSS animations, got ${animations.length}`);
-      for (const animation of animations) {
-        animation.pause();
-        animation.currentTime = time;
-      }
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    // Advance the browser clock: exercise the controller itself, not a second
+    // test-only animation or manually assigned phase/position.
+    const frame = async (elapsed: number) => {
+      await page.clock.runFor(elapsed);
+      return page.evaluate(() => {
       const opacity = (selector: string) => Number(getComputedStyle(document.querySelector(selector)!, "::after").opacity);
       const point = document.querySelector(".beta-wand-point")!.getBoundingClientRect();
       const fairy = document.querySelector(".beta-zapi-art")!.getBoundingClientRect();
       return {
         language: opacity(".beta-language-target"), password: opacity(".beta-password-target"),
-        fairyOpacity: Number(getComputedStyle(document.querySelector(".beta-zapi-art")!).opacity),
+        phase: (document.querySelector(".beta-zapi-flight") as HTMLElement).dataset.phase,
+        dust: document.querySelectorAll(".beta-zapi-dust").length,
         point: { x: point.x + point.width / 2, y: point.y + point.height / 2 },
-        fairy: { x: fairy.x, right: fairy.right },
+        fairy: { x: fairy.x, right: fairy.right, top: fairy.top, bottom: fairy.bottom },
       };
-    }, time);
+      });
+    };
     const initial = await frame(0);
     expect(initial.language).toBe(0);
-    expect(initial.fairyOpacity).toBe(1);
-    expect((await frame(900)).language).toBe(0);
-    const first = await frame(1600);
+    expect((await frame(800)).language).toBe(0);
+    const first = await frame(200);
     expect(first.language).toBe(1);
+    expect(first.phase).toBe("language");
     expect(first.password).toBe(0);
     const selector = (await page.locator("#language").boundingBox())!;
     expect(Math.abs(first.point.x - (language === "ar" || language === "he" ? selector.x : selector.x + selector.width))).toBeLessThan(1);
     expect(Math.abs(first.point.y - (selector.y + 14))).toBeLessThan(1);
-    const transit = await frame(3500);
+    const held = await frame(1890);
+    expect(held.phase).toBe("language");
+    expect(held.point).toEqual(first.point);
+    const transit = await frame(410);
+    expect(transit.phase).toBe("transit");
     expect(transit.language).toBe(0);
     expect(transit.password).toBe(0);
+    expect(transit.dust).toBeGreaterThan(0);
+    expect(transit.dust).toBeLessThanOrEqual(18);
     expect(transit.point.y).toBeGreaterThan(first.point.y);
-    const second = await frame(5500);
+    const second = await frame(1200);
+    expect(second.phase).toBe("password");
     expect(second.language).toBe(0);
     expect(second.password).toBe(1);
     const password = (await page.locator("#password").boundingBox())!;
@@ -667,14 +675,35 @@ test("ZAPI's single wand lights each border only on contact, then leaves both un
     expect(transit.point.y).toBeLessThan(second.point.y);
     expect(second.fairy.x).toBeGreaterThanOrEqual(0);
     expect(second.fairy.right).toBeLessThanOrEqual(width);
-    const finished = await frame(7200);
+    expect((await frame(800)).phase).toBe("retreat");
+    const finished = await frame(800);
+    expect(finished.phase).toBe("idle");
     expect(finished.language).toBe(0);
     expect(finished.password).toBe(0);
-    expect(finished.fairyOpacity).toBe(1);
-    expect((await frame(30_000)).fairyOpacity).toBe(1);
+    expect(finished.dust).toBe(0);
+    expect(finished.fairy.top).toBeGreaterThanOrEqual(0);
+    expect(finished.fairy.bottom).toBeLessThanOrEqual(1200);
+    const pupil = page.locator(".beta-zapi-pupil").first();
+    await page.mouse.move(width - 2, 2);
+    const rightGaze = await pupil.getAttribute("transform");
+    await page.mouse.move(2, 1190);
+    expect(await pupil.getAttribute("transform")).not.toBe(rightGaze);
+    expect((await page.locator(".beta-zapi-art").boundingBox())!.x).toBe(finished.fairy.x);
+    expect((await frame(9400)).phase).toBe("idle");
+    // Pointer movement outside the form must not restart the idle countdown.
+    await page.mouse.move(width - 1, 1199);
+    expect((await frame(800)).phase).toBe("approach");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.locator("#password").fill("typing-is-not-blocked");
     await expect(page.locator("#password")).toHaveValue("typing-is-not-blocked");
+    expect((await frame(30000)).phase).toBe("idle");
+    expect((await frame(0)).language).toBe(0);
+    await page.locator("#password").dispatchEvent("compositionstart");
+    await page.locator("#password").evaluate((field: HTMLInputElement) => field.blur());
+    expect((await frame(11000)).phase).toBe("idle");
+    await page.locator("#password").dispatchEvent("compositionend");
+    expect((await frame(9900)).phase).toBe("idle");
+    expect((await frame(300)).phase).toBe("approach");
   }
 });
 
@@ -695,6 +724,148 @@ test("reduced motion leaves beta controls static and usable", async ({ page }) =
   await expect(page.getByRole("combobox")).toHaveValue("ro");
   await page.locator("#password").fill("still-usable");
   await expect(page.locator("#password")).toHaveValue("still-usable");
+});
+
+test("ZAPI progresses in real time and touch moves only the eyes in her corner", async ({ page }) => {
+  const assertNoBrowserFailures = monitorBrowserFailures(page);
+  await page.setViewportSize({ width: 390, height: 1000 });
+  await page.goto(appUrl);
+  const flight = page.locator(".beta-zapi-flight");
+  await expect(flight).toHaveAttribute("data-phase", "language");
+  const contact = await page.locator(".beta-wand-point").boundingBox();
+  await page.screenshot({ path: "generated-artifacts/zapi-language-contact.jpg" });
+  await page.waitForTimeout(1500);
+  await expect(flight).toHaveAttribute("data-phase", "language");
+  expect(await page.locator(".beta-wand-point").boundingBox()).toEqual(contact);
+  await expect(flight).toHaveAttribute("data-phase", "transit");
+  await expect(page.locator(".beta-zapi-dust").first()).toBeVisible();
+  await page.waitForTimeout(550);
+  await page.screenshot({ path: "generated-artifacts/zapi-stardust.jpg" });
+  await expect(flight).toHaveAttribute("data-phase", "password");
+  await page.screenshot({ path: "generated-artifacts/zapi-password-contact.jpg" });
+  await expect(flight).toHaveAttribute("data-phase", "idle");
+  await expect(page.locator(".beta-zapi-dust")).toHaveCount(0);
+  const home = await page.locator(".beta-zapi-art").boundingBox();
+  await page.touchscreen.tap(2, 998);
+  const pupil = page.locator(".beta-zapi-pupil").first();
+  const left = await pupil.getAttribute("transform");
+  await page.touchscreen.tap(388, 2);
+  expect(await pupil.getAttribute("transform")).not.toBe(left);
+  expect(await page.locator(".beta-zapi-art").boundingBox()).toEqual(home);
+  await page.screenshot({ path: "generated-artifacts/zapi-rest-gaze.jpg" });
+  assertNoBrowserFailures();
+});
+
+test("ZAPI stops for selection, submission, hidden pages and live motion preference changes", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T00:00:00Z"));
+  await page.setViewportSize({ width: 390, height: 1100 });
+  await page.goto(appUrl);
+  const flight = page.locator(".beta-zapi-flight");
+  const language = page.locator("#language");
+  const password = page.locator("#password");
+  await page.clock.runFor(1100);
+  await expect(flight).toHaveAttribute("data-phase", "language");
+  await language.focus();
+  await language.selectOption("fr");
+  await page.clock.runFor(30000);
+  await expect(flight).toHaveAttribute("data-phase", "idle");
+  await expect(language).toBeFocused();
+  await expect(language).toHaveValue("fr");
+  await expect(page.locator(".beta-contact")).toHaveCount(0);
+  await language.evaluate((field: HTMLSelectElement) => field.blur());
+  await page.clock.runFor(10200);
+  await expect(flight).toHaveAttribute("data-phase", "approach");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(flight).toHaveAttribute("data-phase", "reduced");
+  const resting = await page.locator(".beta-zapi-art").boundingBox();
+  await page.mouse.move(2, 1090);
+  await page.clock.runFor(30000);
+  expect(await page.locator(".beta-zapi-art").boundingBox()).toEqual(resting);
+  expect(await page.locator(".beta-zapi-pupil").first().getAttribute("transform")).toBeNull();
+  await expect(page.locator(".beta-zapi-dust")).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(flight).toHaveAttribute("data-phase", "idle");
+  await page.clock.runFor(9900);
+  await expect(flight).toHaveAttribute("data-phase", "idle");
+  await page.clock.runFor(300);
+  await expect(flight).toHaveAttribute("data-phase", "approach");
+  // Browser visibility is read-only. Simulate its change without adding an app
+  // debug hook or weakening the real visibility guard.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.runFor(30000);
+  await expect(flight).toHaveAttribute("data-phase", "idle");
+  await page.evaluate(() => {
+    delete (document as unknown as { hidden?: boolean }).hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.runFor(9900);
+  await expect(flight).toHaveAttribute("data-phase", "idle");
+  await page.clock.runFor(300);
+  await expect(flight).toHaveAttribute("data-phase", "approach");
+  await password.fill("incorrect-decoration-test");
+  await password.dispatchEvent("select");
+  await expect(password).toBeFocused();
+  // Cancel just this test's first navigation, after the real submit handler,
+  // so its stopped state remains observable; the next submit is fully native.
+  await page.locator('form[method="post"]').evaluate((form: HTMLFormElement) => {
+    form.addEventListener("submit", event => event.preventDefault(), { once: true });
+    form.requestSubmit();
+  });
+  await expect(flight).toHaveAttribute("data-phase", "submitted");
+  await page.clock.runFor(30000);
+  await expect(flight).toHaveAttribute("data-phase", "submitted");
+  await expect(page.locator(".beta-contact")).toHaveCount(0);
+  await page.locator('form[method="post"] button').click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(password).toHaveValue("");
+  await password.fill("retry-still-works");
+  await page.clock.runFor(30000);
+  await expect(flight).toHaveAttribute("data-phase", "idle");
+  await expect(password).toHaveValue("retry-still-works");
+});
+
+test("ZAPI stays on-screen across scroll, resize, short screens and RTL error layout", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T00:00:00Z"));
+  for (const language of ["en", "ar", "he"]) {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`${appUrl}/?lang=${language}`);
+    await page.clock.runFor(1200);
+    const check = async (width: number, height: number) => {
+      // Viewport/media events are delivered asynchronously by Chromium even
+      // when JS timers are paused. Wait for the real layout handler, not a sleep.
+      await expect.poll(async () => {
+        const bounds = (await page.locator(".beta-zapi-art").boundingBox())!;
+        return bounds.x >= 0 && bounds.y >= 0 &&
+          bounds.x + bounds.width <= width && bounds.y + bounds.height <= height;
+      }).toBe(true);
+      const r = (await page.locator(".beta-zapi-art").boundingBox())!;
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.y).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.width).toBeLessThanOrEqual(width);
+      expect(r.y + r.height).toBeLessThanOrEqual(height);
+      for (const control of await page.locator("select,input:not([type=hidden]),button").all()) {
+        const c = (await control.boundingBox())!;
+        expect(r.x + r.width <= c.x || r.x >= c.x + c.width ||
+          r.y + r.height <= c.y || r.y >= c.y + c.height).toBe(true);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    };
+    await check(320, 568);
+    await page.locator("#password").fill("wrong-rtl-layout-test");
+    await page.locator('form[method="post"] button').click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.clock.runFor(100);
+    await check(320, 568);
+    await page.setViewportSize({ width: 740, height: 360 });
+    await page.clock.runFor(100);
+    await check(740, 360);
+  }
 });
 
 // Last: exhausting the shared IP bucket must not interfere with the game tests.
