@@ -1,7 +1,6 @@
 import express, { type Express, type Request, type Response } from "express";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { BETA_MESSAGES, betaLanguage, betaDirection, type BetaLanguage } from "./beta-messages";
-import { betaZapiMarkup, betaZapiStyles, betaZapiScript, betaZapiScriptHash } from "./beta-zapi";
 import { betaLanguageScript, betaLanguageScriptHash } from "./beta-language";
 
 const SESSION_SECONDS = 8 * 60 * 60;
@@ -85,7 +84,7 @@ export function mountBetaAccess(app: Express, options: BetaOptions) {
   function loginPage(res: Response, language: BetaLanguage, status: 200 | 401 | 429 = 200, retryAfterSeconds = 0) {
     const text = BETA_MESSAGES[language];
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'sha256-${betaZapiScriptHash}' 'sha256-${betaLanguageScriptHash}'; script-src-attr 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
+    res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'sha256-${betaLanguageScriptHash}'; script-src-attr 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
     return res.status(status).type("html").send(`<!doctype html>
 <html lang="${language}" dir="${betaDirection(language)}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>BabelSeeker — ${escapeHtml(text.title)}</title>
@@ -95,12 +94,10 @@ h1{font-size:27px;margin:0 0 12px}p{line-height:1.6;color:#cbd5e1}label{display:
 input,button,select{box-sizing:border-box;min-width:0;max-width:100%;width:100%;font:inherit;border-radius:10px;padding:13px}input,select{background:#080b1d;color:white;border:1px solid #64748b}
 button{margin-top:18px;background:#175bff;color:white;border:0;cursor:pointer}small{display:block;color:#94a3b8;margin-top:24px}
 .error{color:#fda4af}input:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid #fbbf24;outline-offset:3px}
-main.beta-gate{display:grid;position:relative;grid-template-columns:minmax(0,1fr);gap:0}
-.beta-gate .beta-target::after{box-sizing:border-box}
+main.beta-gate{position:relative}
 .beta-gate .beta-target select,.beta-gate .beta-target input{width:100%}
 .beta-gate .beta-password-label{margin-top:24px}
 .beta-gate .beta-language-label{margin-top:24px}
-${betaZapiStyles}
 </style>
 <main class="beta-gate" data-secure-cookie="${options.secureCookies}" dir="${betaDirection(language)}"><h1 class="beta-brand"><bdi>BabelSeeker</bdi></h1><p class="beta-subtitle">${escapeHtml(text.title)}</p>
 <form method="get" action="${escapeHtml(base)}">
@@ -123,8 +120,7 @@ ${betaZapiStyles}
 </span>
 <button class="beta-enter" type="submit">${escapeHtml(text.enter)}</button></form>
 <small class="beta-note">${escapeHtml(text.note)}</small>
-${betaZapiMarkup}
-</main><script>${betaLanguageScript}</script><script>${betaZapiScript}</script></html>`);
+</main><script>${betaLanguageScript}</script></html>`);
   }
 
   app.get(`${base}healthz`, (_req, res) => res.json({ status: "ok" }));
