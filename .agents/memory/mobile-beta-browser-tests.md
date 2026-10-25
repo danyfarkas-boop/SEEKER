@@ -14,3 +14,9 @@ When concurrent work updates the browser tests during completion, verify the syn
 **Why:** A completion-time synchronization combined parallel edits into a malformed browser spec after its local run had passed.
 
 **How to apply:** If final validation reports errors inconsistent with the previous run, inspect the current file and history, preserve both sets of intended coverage, then rerun checks against the integrated code.
+
+For map zoom assertions with stubbed external tiles, read Leaflet's actual zoom state instead of relying on tile image DOM or a fresh request for every level.
+
+**Why:** Empty stub responses leave no dependable decoded tile images, and zooming back to a cached level may issue no new tile request even though the map changed.
+
+**How to apply:** Observe the map's zoom-end state for zoom controls; use pane movement or center state to verify joystick panning.

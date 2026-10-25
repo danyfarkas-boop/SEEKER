@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { BETA_MESSAGES } from "./beta-messages";
 
 const betaPassword = process.env.BABELSEEKER_BETA_PASSWORD;
@@ -310,11 +310,53 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       expect(await page.evaluate(() => window.matchMedia("(orientation: landscape)").matches)).toBe(true);
     }
     await expect(map).toBeVisible();
+    if (viewport.width === 320 || viewport.width > viewport.height) {
+      await navigateMapWithMobileControls(page, map, viewport);
+    }
     await placeAndConfirmPin(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     expect(await map.evaluate(element => element.clientWidth)).toBeGreaterThanOrEqual(viewport.width <= 320 ? 240 : 300);
     assertNoBrowserFailures();
   });
+}
+
+async function navigateMapWithMobileControls(
+  page: Page,
+  map: Locator,
+  viewport: { width: number; height: number },
+) {
+  const zoomIn = page.getByTitle("Zoom In Hartă (+)");
+  const zoomOut = page.getByTitle("Zoom Out Hartă (−)");
+  const joystick = page.getByTitle("Joystick Navigare Hartă Sus");
+
+  for (const control of [zoomIn, zoomOut, joystick]) {
+    await expect(control).toBeVisible();
+    const bounds = await control.boundingBox();
+    expect(bounds, "Mobile map controls must have visible bounds").not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.y).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewport.height);
+  }
+
+  const zoomBefore = Number(await map.getAttribute("data-map-zoom"));
+  expect(Number.isFinite(zoomBefore), "The map should expose its current zoom level").toBe(true);
+  await zoomIn.click();
+  await expect.poll(async () => Number(await map.getAttribute("data-map-zoom"))).toBe(zoomBefore + 1);
+  await zoomOut.click();
+  await expect.poll(async () => Number(await map.getAttribute("data-map-zoom"))).toBe(zoomBefore);
+
+  const mapPane = map.locator(".leaflet-map-pane");
+  const paneBefore = await mapPane.getAttribute("style");
+  const joystickBounds = (await joystick.boundingBox())!;
+  const centerX = joystickBounds.x + joystickBounds.width / 2;
+  const centerY = joystickBounds.y + joystickBounds.height / 2;
+  await page.mouse.move(centerX, centerY);
+  await page.mouse.down();
+  await page.mouse.move(centerX + 18, centerY - 12, { steps: 4 });
+  await page.waitForTimeout(100);
+  await page.mouse.up();
+  await expect.poll(() => mapPane.getAttribute("style")).not.toBe(paneBefore);
 }
 
 test("beta round keeps an unconfirmed pin after rotating from portrait to landscape", async ({ page }) => {

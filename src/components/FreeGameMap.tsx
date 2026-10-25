@@ -204,6 +204,11 @@ export default function FreeGameMap() {
       zoomControl: true,
     });
 
+    map.getContainer().setAttribute('data-map-zoom', String(map.getZoom()));
+    map.on('zoomend', () => {
+      map.getContainer().setAttribute('data-map-zoom', String(map.getZoom()));
+    });
+
     setMapCenter({ lat: currentZone.center.lat, lng: currentZone.center.lng });
 
     const primaryTileUrl = `https://mt{s}.google.com/vt/lyrs=m&hl=${encodeURIComponent(
