@@ -315,6 +315,33 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
   });
 }
 
+test("beta round keeps an unconfirmed pin after rotating from portrait to landscape", async ({ page }) => {
+  const assertNoBrowserFailures = monitorBrowserFailures(page);
+  const map = await startAuthenticatedRound(page, { width: 390, height: 844 });
+
+  const placePin = page.getByRole("button", { name: /marcaj.*hartă/i });
+  await expect(placePin).toBeVisible({ timeout: 20_000 });
+  await placePin.click();
+
+  const selectedPin = page.getByRole("button", { name: "1", exact: true });
+  const selectedPinTooltip = page.getByRole("tooltip", { name: /TU · ✓ Confirmă marcajul #1/ });
+  const confirmPin = page.getByRole("button", { name: /Confirmă marcajul #1/i });
+  await expect(selectedPin).toBeVisible();
+  await expect(selectedPinTooltip).toBeVisible();
+  await expect(confirmPin).toBeEnabled();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  expect(await page.evaluate(() => window.matchMedia("(orientation: landscape)").matches)).toBe(true);
+  await expect(map).toBeVisible();
+  await expect(selectedPin).toBeVisible();
+  await expect(selectedPinTooltip).toBeVisible();
+  await expect(confirmPin).toBeEnabled();
+
+  await confirmPin.click();
+  await expect(page.getByRole("button", { name: "Runda Următoare", exact: true })).toBeVisible();
+  assertNoBrowserFailures();
+});
+
 async function placeAndConfirmPin(page: Page) {
   const placePin = page.getByRole("button", { name: /marcaj.*hartă/i });
   await expect(placePin).toBeVisible({ timeout: 20_000 });
