@@ -158,3 +158,17 @@ mtime_ms = 1792925925967
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/e33b21d0-e7ab-4928-860b-b2ae50aedc4d/71d8cbbf-5183-47d0-893e-d75fde93a645"
 storage_version_token = "1792925954686498"
 content_type = "video/mp4"
+
+[[outputs]]
+id = "NQyseMZycypid1J_4XGAs"
+uri = "file://generated-artifacts/BabelSeeker_Find_ZAPI_World_Cities_9x16_720p.mp4"
+type = "video"
+title = "BabelSeeker — orașele lumii, vertical 9:16"
+description = "Varianta verticală a ultimului clip aprobat: aceleași scene, voce și muzică, cu încadrare și texte adaptate pentru telefon. 64 de secunde, 720×1280, fără benzi sau laterale estompate."
+logical_id = "9eeb8680-990d-404b-833a-aba8eff826cd"
+content_hash = "sha256:9925ab6645878f810c635a9d9276e2700e9cc779fb828456ad09b3936525f7a6"
+size = 29717452
+mtime_ms = 1792926302366
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/9eeb8680-990d-404b-833a-aba8eff826cd/d17c74e8-81d3-4694-bcde-32e059e44cb3"
+storage_version_token = "1792926324523957"
+content_type = "video/mp4"

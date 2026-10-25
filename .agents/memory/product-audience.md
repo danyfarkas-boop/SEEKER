@@ -5,7 +5,7 @@ description: User-stated audience and Earth-based setting for BabelSeeker.
 
 BabelSeeker is a game for all age groups. Its promotional video primarily targets Generation Z, with some appeal to the youngest generation.
 
-**Why:** The user explicitly described the intended audience and rejected an angry or ominous opening.
+**Why:** The user explicitly described the intended audience, rejected an angry or ominous opening, and approved the cheerful city-based version with an explanatory opening.
 
 **How to apply:** Keep messaging inclusive of all ages while using cheerful, natural, energetic characters and social interactions in promotional creative.
 
