@@ -683,11 +683,9 @@ test("ZAPI has real contact, a 2-second pause, dust, retreat and a 10-second idl
     expect(finished.dust).toBe(0);
     expect(finished.fairy.top).toBeGreaterThanOrEqual(0);
     expect(finished.fairy.bottom).toBeLessThanOrEqual(1200);
-    const pupil = page.locator(".beta-zapi-pupil").first();
+    await expect(page.locator(".beta-zapi-pupil")).toHaveCount(0);
     await page.mouse.move(width - 2, 2);
-    const rightGaze = await pupil.getAttribute("transform");
     await page.mouse.move(2, 1190);
-    expect(await pupil.getAttribute("transform")).not.toBe(rightGaze);
     expect((await page.locator(".beta-zapi-art").boundingBox())!.x).toBe(finished.fairy.x);
     expect((await frame(9400)).phase).toBe("idle");
     // Pointer movement outside the form must not restart the idle countdown.
@@ -726,7 +724,7 @@ test("reduced motion leaves beta controls static and usable", async ({ page }) =
   await expect(page.locator("#password")).toHaveValue("still-usable");
 });
 
-test("ZAPI progresses in real time and touch moves only the eyes in her corner", async ({ page }) => {
+test("ZAPI progresses in real time and preserves her original face on touch", async ({ page }) => {
   const assertNoBrowserFailures = monitorBrowserFailures(page);
   await page.setViewportSize({ width: 390, height: 1000 });
   await page.goto(appUrl);
@@ -747,10 +745,8 @@ test("ZAPI progresses in real time and touch moves only the eyes in her corner",
   await expect(page.locator(".beta-zapi-dust")).toHaveCount(0);
   const home = await page.locator(".beta-zapi-art").boundingBox();
   await page.touchscreen.tap(2, 998);
-  const pupil = page.locator(".beta-zapi-pupil").first();
-  const left = await pupil.getAttribute("transform");
+  await expect(page.locator(".beta-zapi-pupil")).toHaveCount(0);
   await page.touchscreen.tap(388, 2);
-  expect(await pupil.getAttribute("transform")).not.toBe(left);
   expect(await page.locator(".beta-zapi-art").boundingBox()).toEqual(home);
   await page.screenshot({ path: "generated-artifacts/zapi-rest-gaze.jpg" });
   assertNoBrowserFailures();
@@ -782,7 +778,7 @@ test("ZAPI stops for selection, submission, hidden pages and live motion prefere
   await page.mouse.move(2, 1090);
   await page.clock.runFor(30000);
   expect(await page.locator(".beta-zapi-art").boundingBox()).toEqual(resting);
-  expect(await page.locator(".beta-zapi-pupil").first().getAttribute("transform")).toBeNull();
+  await expect(page.locator(".beta-zapi-pupil")).toHaveCount(0);
   await expect(page.locator(".beta-zapi-dust")).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(flight).toHaveAttribute("data-phase", "idle");

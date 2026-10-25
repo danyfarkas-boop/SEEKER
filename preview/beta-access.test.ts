@@ -201,6 +201,7 @@ test("ZAPI allows only its exact embedded controller and never exposes game reso
     assert.doesNotMatch(html, /<script src=|href="\/src\/|src="\/assets\//);
     assert.match(html, /class="beta-zapi-flight" aria-hidden="true"/);
     assert.equal((html.match(/class="beta-zapi-art"/g) || []).length, 1);
+    assert.doesNotMatch(html, /beta-zapi-pupil|betaEyeLeft|betaEyeRight|function gaze/);
     assert.match(html, /<image href="data:image\/jpeg;base64,/);
     assert.ok(Buffer.byteLength(html) < 35_000, "The public gate must stay small, not embed the full game illustration");
     for (const path of ["/preview/beta-zapi-controller.js", "/preview/beta-zapi.ts", "/preview/beta-zapi-fairy.jpg", "/src/assets/images/zapi_storybook_fairy_1792622730957.jpg"]) {

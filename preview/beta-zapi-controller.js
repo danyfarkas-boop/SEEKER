@@ -6,7 +6,6 @@
   const layer = gate.querySelector(".beta-zapi-flight");
   const rest = gate.querySelector(".beta-zapi-rest");
   const targets = [...gate.querySelectorAll(".beta-target")];
-  const pupils = [...gate.querySelectorAll(".beta-zapi-pupil")];
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const rtl = gate.dir === "rtl";
   let phase = "idle", frame = 0, timer = 0, start = 0;
@@ -73,7 +72,6 @@
     timer = frame = 0;
     lights();
     clearParticles();
-    pupils.forEach(pupil => pupil.removeAttribute("transform"));
     state(motion.matches ? "reduced" : "idle");
     move(corner());
   }
@@ -146,17 +144,6 @@
     state("approach");
     frame = requestAnimationFrame(tick);
   }
-  function gaze(event) {
-    if (motion.matches || phase !== "idle" || document.hidden) return;
-    const r = art.getBoundingClientRect();
-    const dx = clamp((event.clientX - (r.left + r.width / 2)) / 70, -1, 1);
-    const dy = clamp((event.clientY - (r.top + 38)) / 70, -1, 1);
-    pupils.forEach(pupil => pupil.setAttribute("transform",
-      "translate(" + dx * (rtl ? 24 : -24) + " " + dy * 18 + ")"));
-  }
-  // Pointer coordinates are used only for this visible decoration, never retained.
-  document.addEventListener("pointermove", gaze, { passive: true });
-  document.addEventListener("pointerdown", gaze, { passive: true });
   gate.addEventListener("focusin", suspend);
   gate.addEventListener("focusout", () => queueMicrotask(suspend));
   for (const name of ["input", "beforeinput", "change", "keydown", "select"]) {

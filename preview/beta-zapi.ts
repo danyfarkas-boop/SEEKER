@@ -31,8 +31,6 @@ export const betaZapiMarkup = `
     <stop stop-color="#d9f4ff"/><stop offset=".42" stop-color="#38bdf8"/>
     <stop offset=".76" stop-color="#34d399"/><stop offset="1" stop-color="#fde047"/>
   </linearGradient>
-  <clipPath id="betaEyeLeft"><ellipse cx="474" cy="383" rx="35" ry="20"/></clipPath>
-  <clipPath id="betaEyeRight"><ellipse cx="573" cy="383" rx="35" ry="20"/></clipPath>
 </defs>
 <g fill="url(#betaZapiWing)" stroke="#fef08a" stroke-width="8" stroke-linejoin="round">
   <path d="M415 535 C275 385 70 250 30 340 C0 410 105 560 250 610 C330 635 390 590 415 535Z"/>
@@ -45,17 +43,6 @@ export const betaZapiMarkup = `
   <path d="M410 620 C320 680 250 750 220 795 M590 620 C680 680 750 750 780 795"/>
 </g>
 <image href="${zapiImage}" x="0" y="0" width="1000" height="1000" preserveAspectRatio="xMidYMid slice" mask="url(#betaZapiBody)"/>
-<!-- Opaque eye beds replace (rather than duplicate) the raster eyes. -->
-<g stroke="#b97552" stroke-width="5">
-  <ellipse cx="474" cy="383" rx="42" ry="29" fill="#f5cfaa"/>
-  <ellipse cx="573" cy="383" rx="42" ry="29" fill="#f5cfaa"/>
-  <ellipse cx="474" cy="383" rx="35" ry="20" fill="#fff8ed"/>
-  <ellipse cx="573" cy="383" rx="35" ry="20" fill="#fff8ed"/>
-</g>
-<g fill="#27776d">
-  <g clip-path="url(#betaEyeLeft)"><g class="beta-zapi-pupil"><ellipse cx="474" cy="383" rx="13" ry="17"/><ellipse cx="474" cy="383" rx="7" ry="13" fill="#102b36"/><circle cx="469" cy="378" r="4" fill="white"/></g></g>
-  <g clip-path="url(#betaEyeRight)"><g class="beta-zapi-pupil"><ellipse cx="573" cy="383" rx="13" ry="17"/><ellipse cx="573" cy="383" rx="7" ry="13" fill="#102b36"/><circle cx="568" cy="378" r="4" fill="white"/></g></g>
-</g>
 <circle class="beta-wand-point" cx="222" cy="348" r="1" opacity="0"/>
 </svg>
 </div>`;
