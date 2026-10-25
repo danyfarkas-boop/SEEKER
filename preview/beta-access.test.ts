@@ -6,13 +6,17 @@ import express from "express";
 import { mountBetaAccess } from "./beta-access";
 import { BETA_MESSAGES, betaDirection } from "./beta-messages";
 
-async function fixture(base = "/") {
+async function fixture(base = "/", maxRevokedSessions = 10_000) {
   const app = express();
   let clock = Date.now();
-  mountBetaAccess(app, { password: "local-test-password-only", base, secureCookies: true, now: () => clock });
+  mountBetaAccess(app, {
+    password: "local-test-password-only", base, secureCookies: true,
+    maxRevokedSessions, now: () => clock,
+  });
   app.get("/api/rooms", (_req, res) => res.json({ rooms: [] }));
   app.get("/assets/test.js", (_req, res) => res.send("game-bundle"));
   app.get("/audio/intro.wav", (_req, res) => res.send("recording"));
+  app.get("/", (_req, res) => res.send("game"));
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -26,7 +30,7 @@ async function fixture(base = "/") {
       body: new URLSearchParams([["password", password], ...(lang === undefined ? [] :
         (Array.isArray(lang) ? lang : [lang]).map(value => ["lang", value]))]),
     }),
-    logout: (cookie: string) => fetch(`${url}/beta/logout`, {
+    logout: (cookie: string) => fetch(`${url}${base}beta/logout`, {
       method: "POST", redirect: "manual", headers: { cookie },
     }),
     expire: () => { clock += 8 * 60 * 60 * 1000 + 1; },
@@ -80,21 +84,70 @@ test("six separate beta sessions work; cookies are secure and tampering/expiry i
   } finally { await f.close(); }
 });
 
-test("beta logout clears the cookie and requires login for the game and APIs", async () => {
+test("beta logout revokes a copied cookie for APIs and the game", async () => {
   const f = await fixture();
   try {
     const login = await f.login("local-test-password-only");
     assert.equal(login.status, 303);
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
     assert.equal((await f.get("/api/rooms", cookie)).status, 200);
+    assert.equal((await f.get("/", cookie)).status, 200);
 
     const logout = await f.logout(cookie);
     assert.equal(logout.status, 303);
     assert.match(logout.headers.get("set-cookie") || "", /Expires=Thu, 01 Jan 1970 00:00:00 GMT/);
     assert.equal((await f.get("/api/rooms")).status, 401);
+    assert.equal((await f.get("/api/rooms", cookie)).status, 401);
+    assert.equal((await f.get("/assets/test.js", cookie)).status, 401);
     const game = await f.get("/");
     assert.equal(game.status, 200);
     assert.match(await game.text(), /Private playtest/);
+    const replayedGame = await f.get("/", cookie);
+    assert.equal(replayedGame.status, 200);
+    assert.match(await replayedGame.text(), /Private playtest/);
+  } finally { await f.close(); }
+});
+
+test("expired revocations are pruned before the bounded revocation store fills", async () => {
+  const f = await fixture("/", 1);
+  try {
+    const firstLogin = await f.login("local-test-password-only");
+    const firstCookie = firstLogin.headers.get("set-cookie")!.split(";")[0];
+    assert.equal((await f.logout(firstCookie)).status, 303);
+
+    f.expire();
+    const activeLogin = await f.login("local-test-password-only");
+    const activeCookie = activeLogin.headers.get("set-cookie")!.split(";")[0];
+    const logoutLogin = await f.login("local-test-password-only");
+    const logoutCookie = logoutLogin.headers.get("set-cookie")!.split(";")[0];
+    assert.equal((await f.logout(logoutCookie)).status, 303);
+
+    // Pruning the expired first revocation preserves other currently valid sessions
+    // instead of rotating the signing key at the configured memory limit.
+    assert.equal((await f.get("/api/rooms", activeCookie)).status, 200);
+    assert.equal((await f.get("/api/rooms", logoutCookie)).status, 401);
+  } finally { await f.close(); }
+});
+
+test("revocation store overflow invalidates outstanding sessions instead of growing", async () => {
+  const f = await fixture("/", 1);
+  try {
+    const firstLogin = await f.login("local-test-password-only");
+    const firstCookie = firstLogin.headers.get("set-cookie")!.split(";")[0];
+    assert.equal((await f.logout(firstCookie)).status, 303);
+
+    const secondLogin = await f.login("local-test-password-only");
+    const secondCookie = secondLogin.headers.get("set-cookie")!.split(";")[0];
+    assert.equal((await f.get("/api/rooms", secondCookie)).status, 200);
+    assert.equal((await f.logout(secondCookie)).status, 303);
+
+    // Capacity pressure invalidates outstanding sessions rather than dropping
+    // a revocation or allowing the in-memory store to grow without a bound.
+    assert.equal((await f.get("/api/rooms", firstCookie)).status, 401);
+    assert.equal((await f.get("/api/rooms", secondCookie)).status, 401);
+    const freshLogin = await f.login("local-test-password-only");
+    const freshCookie = freshLogin.headers.get("set-cookie")!.split(";")[0];
+    assert.equal((await f.get("/api/rooms", freshCookie)).status, 200);
   } finally { await f.close(); }
 });
 

@@ -171,7 +171,14 @@ test("valid beta session survives reload and logout returns the game and APIs to
   await expect(page.getByRole("combobox").first()).toBeVisible();
   expect((await page.request.get(`${appUrl}/api/rooms`)).ok()).toBe(true);
 
+  const betaCookie = (await page.context().cookies(appUrl)).find(cookie => cookie.name === "babelseeker_beta");
+  expect(betaCookie).toBeDefined();
+  const copiedCookie = `${betaCookie!.name}=${betaCookie!.value}`;
   await page.request.post(`${appUrl}/beta/logout`);
+  expect((await page.request.get(`${appUrl}/api/rooms`, { headers: { cookie: copiedCookie } })).status()).toBe(401);
+  const replayedGame = await page.request.get(appUrl, { headers: { cookie: copiedCookie } });
+  expect(replayedGame.status()).toBe(200);
+  expect(await replayedGame.text()).toContain('action="/beta/login"');
   await page.goto(appUrl);
   await expect(page.getByRole("heading", { name: "BabelSeeker" })).toBeVisible();
   await expect(page.locator("#password")).toBeVisible();
@@ -261,6 +268,7 @@ test("beta access and the chosen language work from a protected subdirectory @su
   expect(sessionCookie?.httpOnly).toBe(true);
   expect(sessionCookie?.secure).toBe(true);
   expect(cookies.find(cookie => cookie.name === "babelseeker_beta_language")?.path).toBe("/play/");
+  const copiedSessionCookie = `${sessionCookie!.name}=${sessionCookie!.value}`;
 
   await page.getByRole("combobox").first().selectOption("ro");
   await page.getByRole("button", { name: "Intră în Joc" }).click();
@@ -275,6 +283,14 @@ test("beta access and the chosen language work from a protected subdirectory @su
   expect(logout.headers().location).toBe("/play/");
   expect(logout.headers()["set-cookie"]).toContain("Path=/play/");
   expect(logout.headers()["set-cookie"]).toContain("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+  expect((await page.request.get(`${appUrl}/play/api/rooms`, {
+    headers: { cookie: copiedSessionCookie },
+  })).status()).toBe(401);
+  const replayedSubdirectoryGame = await page.request.get(baseUrl, {
+    headers: { cookie: copiedSessionCookie },
+  });
+  expect(replayedSubdirectoryGame.status()).toBe(200);
+  expect(await replayedSubdirectoryGame.text()).toContain('action="/play/beta/login"');
   await page.goto(baseUrl);
   await expect(page.getByRole("heading", { name: "BabelSeeker" })).toBeVisible();
   await expect(page.locator("#password")).toBeVisible();
