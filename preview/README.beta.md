@@ -11,18 +11,21 @@ Testerii primesc doar adresa publicată a jocului și parola de beta.
 2. În Secrets ale NOULUI proiect adaugă:
    - GEOBABELSEEKER_API_KEY: cheia Gemini dedicată jocului.
    - BABELSEEKER_BETA_PASSWORD: o parolă unică de test, de minimum 12 caractere.
+   - SESSION_SECRET: un secret stabil, de minimum 32 de caractere, comun tuturor instanțelor.
    Cheile și parolele nu sunt incluse în arhivă. Nu le pune în conversație sau în fișiere.
-3. Comenzile proiectului:
+3. În baza PostgreSQL a proiectului beta, aplică schema din `preview/beta-session-schema.sql`.
+   Nu conecta niciodată baza de date Babel.Travel. `DATABASE_URL` este furnizat proiectului Replit.
+4. Comenzile proiectului:
    - instalare: pnpm install
    - compilare: pnpm run build
    - pornire: pnpm start
    - verificări: pnpm run typecheck și pnpm test
-4. Publică NUMAI noul proiect. Alege Reserved VM / o singură instanță Node,
-   nu Static și nu mai multe replici Autoscale.
+5. Publică NUMAI noul proiect. Pentru jocul multiplayer actual, păstrează o singură instanță Node:
+   camerele jocului sunt încă locale procesului, chiar dacă sesiunile beta sunt partajate.
    Build: pnpm run build
    Run: pnpm start
    Port: PORT din mediul Replit (implicit local 3000).
-5. La publicare, Replit atribuie o adresă .replit.app. Aceasta este adresa de test.
+6. La publicare, Replit atribuie o adresă .replit.app. Aceasta este adresa de test.
    Nu este necesar un domeniu cumpărat. Poți lega ulterior un domeniu al tău.
    Nu există încă o adresă beta publicată doar prin crearea acestei arhive.
 
@@ -48,11 +51,12 @@ restricțiile de acces ale publicării Replit.
 ## Limite și siguranță
 
 - Este o beta de test, nu lansare comercială sau cont comun Babel.Travel.
-- Nu conectați baza de date, cheile, plățile sau administrarea Babel.Travel.
+- Nu conectați baza de date, cheile, plățile sau administrarea Babel.Travel. Baza PostgreSQL a proiectului beta este folosită numai pentru revocările sesiunilor beta.
 - Camerele există în memoria unui singur proces. Restartul pierde camerele și
-  invalidează sesiunile beta. Participanții trebuie să intre din nou.
-- Sesiunile beta expiră după 8 ore. Schimbarea parolei urmată de restart
-  închide accesul anterior. Opriți publicarea după test dacă nu mai e necesară.
+  participanții trebuie să intre din nou; sesiunile beta și logout-urile persistă în baza proiectului.
+- Sesiunile beta expiră după 8 ore. Schimbarea parolei împiedică logările noi,
+  dar nu invalidează sesiunile deja deschise; pentru asta rotește `SESSION_SECRET`.
+  Opriți publicarea după test dacă nu mai e necesară.
 - Gemini este facturat de Google. Limitele actuale sunt pentru test, în memoria
   procesului: 60 cereri/oră, maximum 2 simultane. Nu sunt plafon financiar garantat.
 - Scorurile nu trebuie folosite pentru premii, reduceri sau beneficii plătite

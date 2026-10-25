@@ -2,9 +2,9 @@ import express, { type Express, type Request, type Response } from "express";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { BETA_MESSAGES, betaLanguage, betaDirection, type BetaLanguage } from "./beta-messages";
 import { betaLanguageScript, betaLanguageScriptHash } from "./beta-language";
+import type { BetaSession, BetaSessionStore } from "./beta-session-store";
 
 const SESSION_SECONDS = 8 * 60 * 60;
-const MAX_REVOKED_SESSIONS = 10_000;
 const COOKIE_NAME = "babelseeker_beta";
 const LANGUAGE_COOKIE = "babelseeker_beta_language";
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char =>
@@ -12,59 +12,44 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char =>
 
 interface BetaOptions {
   password: string;
+  sessionSecret: string;
+  sessionStore: BetaSessionStore;
   base: string;
   secureCookies: boolean;
   lockoutMs?: number;
   now?: () => number;
-  maxRevokedSessions?: number;
 }
 
 export function mountBetaAccess(app: Express, options: BetaOptions) {
   if (options.password.length < 12) {
     throw new Error("BABELSEEKER_BETA_PASSWORD must contain at least 12 characters.");
   }
-  const revokedSessionLimit = options.maxRevokedSessions ?? MAX_REVOKED_SESSIONS;
-  if (!Number.isSafeInteger(revokedSessionLimit) || revokedSessionLimit < 1) {
-    throw new Error("maxRevokedSessions must be a positive safe integer.");
+  if (options.sessionSecret.length < 32) {
+    throw new Error("SESSION_SECRET must contain at least 32 characters for beta session signing.");
   }
-  let secret = randomBytes(32);
   const now = options.now ?? Date.now;
   const lockoutMs = options.lockoutMs ?? 10 * 60 * 1000;
   const passwordDigest = createHash("sha256").update(options.password).digest();
   const attempts = new Map<string, { count: number; expires: number }>();
-  const revokedSessions = new Map<string, number>();
-  let nextRevocationCleanup = 0;
   const base = options.base;
-  const sign = (value: string) => createHmac("sha256", secret).update(value).digest("base64url");
+  const sign = (value: string) => createHmac("sha256", options.sessionSecret).update(value).digest("base64url");
   const cookieOptions = { httpOnly: true, secure: options.secureCookies, sameSite: "lax" as const, path: base };
 
   function sessionFrom(req: Request) {
     const token = String(req.headers.cookie || "").split(";")
       .map(part => part.trim()).find(part => part.startsWith(`${COOKIE_NAME}=`))?.slice(COOKIE_NAME.length + 1);
     if (!token || token.length > 250) return null;
-    const [expiry, nonce, signature, extra] = token.split(".");
-    if (extra || !/^\d+$/.test(expiry) || !/^[A-Za-z0-9_-]{24}$/.test(nonce || "")) return null;
+    const [expiry, nonce, epoch, signature, extra] = token.split(".");
+    if (extra || !/^\d+$/.test(expiry) || !/^[A-Za-z0-9_-]{24}$/.test(nonce || "") ||
+      !/^\d+$/.test(epoch || "")) return null;
     const exp = Number(expiry);
     const timestamp = now();
     if (exp <= timestamp || exp > timestamp + SESSION_SECONDS * 1000 + 1000) return null;
-    const expected = sign(`${expiry}.${nonce}`);
+    const payload = `${expiry}.${nonce}.${epoch}`;
+    const expected = sign(payload);
     if (!/^[A-Za-z0-9_-]{43}$/.test(signature || "") || signature.length !== expected.length ||
       !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
-    return { nonce, expires: exp };
-  }
-
-  function cleanRevokedSessions(timestamp: number, force = false) {
-    if (!force && timestamp < nextRevocationCleanup) return;
-    nextRevocationCleanup = timestamp + 60_000;
-    for (const [nonce, expiry] of revokedSessions) {
-      if (expiry <= timestamp) revokedSessions.delete(nonce);
-    }
-  }
-
-  function validSession(req: Request) {
-    const session = sessionFrom(req);
-    cleanRevokedSessions(now());
-    return Boolean(session && !revokedSessions.has(session.nonce));
+    return { nonce, expires: exp, epoch } satisfies BetaSession;
   }
 
   function preferredLanguage(req: Request, res: Response): BetaLanguage {
@@ -124,10 +109,9 @@ main.beta-gate{position:relative}
   }
 
   app.get(`${base}healthz`, (_req, res) => res.json({ status: "ok" }));
-  app.post(`${base}beta/login`, express.urlencoded({ extended: false, limit: "2kb" }), (req, res) => {
+  app.post(`${base}beta/login`, express.urlencoded({ extended: false, limit: "2kb" }), async (req, res) => {
     const language = preferredLanguage(req, res);
     const timestamp = now();
-    cleanRevokedSessions(timestamp, true);
     for (const [key, value] of attempts) if (value.expires <= timestamp) attempts.delete(key);
     const address = req.socket.remoteAddress || "unknown";
     const bucket = attempts.get(address);
@@ -145,31 +129,40 @@ main.beta-gate{position:relative}
       return loginPage(res, language, 401);
     }
     attempts.delete(address);
-    const payload = `${timestamp + SESSION_SECONDS * 1000}.${randomBytes(18).toString("base64url")}`;
+    let epoch: string;
+    try {
+      epoch = await options.sessionStore.currentEpoch();
+    } catch {
+      return res.status(503).type("text").send("Beta authentication is temporarily unavailable.");
+    }
+    const payload = `${timestamp + SESSION_SECONDS * 1000}.${randomBytes(18).toString("base64url")}.${epoch}`;
     res.cookie(COOKIE_NAME, `${payload}.${sign(payload)}`, { ...cookieOptions, maxAge: SESSION_SECONDS * 1000 });
     res.setHeader("Cache-Control", "no-store");
     return res.redirect(303, base);
   });
-  app.post(`${base}beta/logout`, (req, res) => {
+  app.post(`${base}beta/logout`, async (req, res) => {
     const session = sessionFrom(req);
-    if (session && !revokedSessions.has(session.nonce)) {
-      const timestamp = now();
-      cleanRevokedSessions(timestamp, true);
-      if (revokedSessions.size >= revokedSessionLimit) {
-        // Keep memory bounded and fail closed if a burst exhausts the revocation budget.
-        // Rotating the in-process signing key invalidates every outstanding session.
-        secret = randomBytes(32);
-        revokedSessions.clear();
-      } else {
-        revokedSessions.set(session.nonce, session.expires);
+    if (session) {
+      try {
+        await options.sessionStore.revoke(session);
+      } catch {
+        res.clearCookie(COOKIE_NAME, cookieOptions);
+        return res.status(503).type("text").send("Beta logout is temporarily unavailable.");
       }
     }
     res.clearCookie(COOKIE_NAME, cookieOptions);
     return res.redirect(303, base);
   });
-  app.use((req, res, next) => {
+  app.use(async (req, res, next) => {
     res.setHeader("Cache-Control", "private, no-store");
-    if (validSession(req)) return next();
+    const session = sessionFrom(req);
+    if (session) {
+      try {
+        if (await options.sessionStore.isValid(session)) return next();
+      } catch {
+        return res.status(503).type("text").send("Beta authentication is temporarily unavailable.");
+      }
+    }
     if (req.path.startsWith("/api/") || req.path.startsWith(`${base}api/`)) {
       return res.status(401).json({ ok: false, code: "BETA_LOGIN_REQUIRED", error: "Beta login required." });
     }

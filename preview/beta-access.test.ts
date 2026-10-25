@@ -4,15 +4,48 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import express from "express";
 import { mountBetaAccess } from "./beta-access";
+import { PostgresBetaSessionStore, type BetaSession, type BetaSessionStore } from "./beta-session-store";
 import { BETA_MESSAGES, betaDirection } from "./beta-messages";
 import { createHash } from "node:crypto";
+import { Pool } from "pg";
 
-async function fixture(base = "/", maxRevokedSessions = 10_000, lockoutMs = 600_000) {
+const TEST_SESSION_SECRET = "local-test-session-secret-long-enough-for-signing";
+
+function memorySessionStore(maxRevokedSessions = 10_000): BetaSessionStore {
+  let epoch = "1";
+  const revoked = new Map<string, { epoch: string; expires: number }>();
+  return {
+    currentEpoch: async () => epoch,
+    isValid: async session => session.epoch === epoch &&
+      !(revoked.get(session.nonce)?.epoch === epoch && (revoked.get(session.nonce)?.expires ?? 0) > Date.now()),
+    revoke: async session => {
+      if (session.epoch !== epoch) return;
+      const inferredNow = session.expires - 8 * 60 * 60 * 1000;
+      for (const [nonce, value] of revoked) {
+        if (value.expires <= inferredNow || value.epoch !== epoch) revoked.delete(nonce);
+      }
+      if (revoked.size >= maxRevokedSessions) {
+        epoch = String(BigInt(epoch) + 1n);
+        revoked.clear();
+        return;
+      }
+      revoked.set(session.nonce, { epoch, expires: session.expires });
+    },
+    assertReady: async () => undefined,
+  };
+}
+
+async function fixture(
+  base = "/",
+  maxRevokedSessions = 10_000,
+  lockoutMs = 600_000,
+  sessionStore: BetaSessionStore = memorySessionStore(maxRevokedSessions),
+) {
   const app = express();
   let clock = Date.now();
   mountBetaAccess(app, {
-    password: "local-test-password-only", base, secureCookies: true,
-    maxRevokedSessions, lockoutMs, now: () => clock,
+    password: "local-test-password-only", sessionSecret: TEST_SESSION_SECRET, sessionStore,
+    base, secureCookies: true, lockoutMs, now: () => clock,
   });
   app.get("/api/rooms", (_req, res) => res.json({ rooms: [] }));
   app.get("/assets/test.js", (_req, res) => res.send("game-bundle"));
@@ -108,6 +141,84 @@ test("beta logout revokes a copied cookie for APIs and the game", async () => {
     assert.equal(replayedGame.status, 200);
     assert.match(await replayedGame.text(), /Private playtest/);
   } finally { await f.close(); }
+});
+
+test("two beta instances share authentication and enforce logout revocation across APIs and pages", async () => {
+  const sessionStore = memorySessionStore();
+  const first = await fixture("/", 10_000, 600_000, sessionStore);
+  const second = await fixture("/", 10_000, 600_000, sessionStore);
+  try {
+    const login = await first.login("local-test-password-only");
+    assert.equal(login.status, 303);
+    const cookie = login.headers.get("set-cookie")!.split(";")[0];
+
+    assert.equal((await second.get("/api/rooms", cookie)).status, 200);
+    assert.equal((await second.get("/", cookie)).status, 200);
+
+    assert.equal((await first.logout(cookie)).status, 303);
+    assert.equal((await second.get("/api/rooms", cookie)).status, 401);
+    assert.equal((await second.get("/assets/test.js", cookie)).status, 401);
+    const replayedPage = await second.get("/", cookie);
+    assert.equal(replayedPage.status, 200);
+    assert.match(await replayedPage.text(), /Private playtest/);
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+  }
+});
+
+test("beta denies access when shared session storage is unavailable", async () => {
+  const memoryStore = memorySessionStore();
+  let unavailable = false;
+  const store: BetaSessionStore = {
+    currentEpoch: () => unavailable ? Promise.reject(new Error("database unavailable")) : memoryStore.currentEpoch(),
+    isValid: session => unavailable ? Promise.reject(new Error("database unavailable")) : memoryStore.isValid(session),
+    revoke: session => unavailable ? Promise.reject(new Error("database unavailable")) : memoryStore.revoke(session),
+    assertReady: () => memoryStore.assertReady(),
+  };
+  const f = await fixture("/", 10_000, 600_000, store);
+  try {
+    const login = await f.login("local-test-password-only");
+    assert.equal(login.status, 303);
+    const cookie = login.headers.get("set-cookie")!.split(";")[0];
+
+    unavailable = true;
+    assert.equal((await f.get("/api/rooms", cookie)).status, 503);
+    assert.equal((await f.get("/", cookie)).status, 503);
+    const logout = await f.logout(cookie);
+    assert.equal(logout.status, 503);
+    assert.match(logout.headers.get("set-cookie") || "", /Expires=Thu, 01 Jan 1970 00:00:00 GMT/);
+  } finally {
+    await f.close();
+  }
+});
+
+test("PostgreSQL-backed beta sessions share login and logout across two server instances", {
+  skip: !process.env.DATABASE_URL,
+}, async () => {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
+  const store = new PostgresBetaSessionStore(pool);
+  const first = await fixture("/", 10_000, 600_000, store);
+  const second = await fixture("/", 10_000, 600_000, store);
+  let nonce: string | undefined;
+  try {
+    await store.assertReady();
+    const login = await first.login("local-test-password-only");
+    assert.equal(login.status, 303);
+    const cookie = login.headers.get("set-cookie")!.split(";")[0];
+    nonce = cookie.split("=")[1]?.split(".")[1];
+
+    assert.equal((await second.get("/api/rooms", cookie)).status, 200);
+    assert.equal((await second.get("/", cookie)).status, 200);
+    assert.equal((await first.logout(cookie)).status, 303);
+    assert.equal((await second.get("/api/rooms", cookie)).status, 401);
+    const replayedPage = await second.get("/", cookie);
+    assert.equal(replayedPage.status, 200);
+    assert.match(await replayedPage.text(), /Private playtest/);
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+    if (nonce) await pool.query("DELETE FROM beta_session_revocations WHERE nonce = $1", [nonce]);
+    await pool.end();
+  }
 });
 
 test("expired revocations are pruned before the bounded revocation store fills", async () => {
@@ -245,7 +356,7 @@ for (const language of Object.keys(BETA_MESSAGES) as (keyof typeof BETA_MESSAGES
       assert.ok(blockedHtml.includes(text.waitTime.replace("{seconds}", "600")));
       assert.doesNotMatch(blockedHtml, /wrong/);
       assert.ok(blockedHtml.includes(`name="lang" value="${language}"`));
-      assert.equal((blockedHtml.match(/<script>/g) || []).length, 1);
+          assert.equal((blockedHtml.match(/<script>/g) || []).length, 1);
       assert.equal((await f.get("/assets/test.js", cookie)).status, 401);
       assert.equal((await f.get("/api/rooms", cookie)).status, 401);
     } finally { await f.close(); }
@@ -304,7 +415,14 @@ test("repeated wrong passwords are throttled and missing/short passwords fail cl
     const blocked = await f.login("wrong");
     assert.equal(blocked.status, 429);
     assert.equal(blocked.headers.get("retry-after"), "600");
-    assert.throws(() => mountBetaAccess(express(), { password: "", base: "/", secureCookies: true }), /12 characters/);
+    assert.throws(() => mountBetaAccess(express(), {
+      password: "", sessionSecret: TEST_SESSION_SECRET, sessionStore: memorySessionStore(),
+      base: "/", secureCookies: true,
+    }), /12 characters/);
+    assert.throws(() => mountBetaAccess(express(), {
+      password: "local-test-password-only", sessionSecret: "too-short", sessionStore: memorySessionStore(),
+      base: "/", secureCookies: true,
+    }), /SESSION_SECRET/);
   } finally { await f.close(); }
 });
 

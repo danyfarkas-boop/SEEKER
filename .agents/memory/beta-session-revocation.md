@@ -3,8 +3,8 @@ name: Beta session revocation
 description: Operational constraints of server-side beta session revocation.
 ---
 
-Beta session signatures and logout revocations are kept in the server process. Revocations are bounded; if the cap is reached before expired entries can be reclaimed, rotating the process-local signing key invalidates all outstanding sessions to preserve revocation correctness.
+Beta access uses a stable shared `SESSION_SECRET` for signatures and PostgreSQL for session revocations. The revocation store is bounded; when full, increment the shared session epoch to invalidate all outstanding cookies rather than dropping a logout record.
 
-**Why:** Dropping an active revocation at capacity could make a logged-out copied cookie valid again, while an unbounded process-local map could grow indefinitely.
+**Why:** Dropping an active revocation at capacity could make a logged-out copied cookie valid again, while per-process signing keys or revocation maps make logout inconsistent across instances.
 
-**How to apply:** Keep this fail-closed behavior for the single-process beta. If beta access is moved to multiple server processes, share both the signing key and revocation state across them so a logout on one process is enforced by every process.
+**How to apply:** Keep both the signing key and revocation state in shared deployment configuration/storage. Fail closed on database errors, and only clear expired revocation rows while holding the shared epoch row lock.

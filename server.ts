@@ -11,12 +11,14 @@ import crypto from "crypto";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, Modality, Type } from "@google/genai";
+import { Pool } from "pg";
 import { ZONES } from "./src/constants";
 import { getTranslations, SUPPORTED_LANGUAGES } from "./src/i18n";
 import { previewPolicy } from "./preview/policy";
 import { isLocale, localizeText } from "./src/locales/text";
 import { mountGameAi, GAME_AI_MODEL } from "./preview/game-ai";
 import { mountBetaAccess } from "./preview/beta-access";
+import { PostgresBetaSessionStore } from "./preview/beta-session-store";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PREVIEW_AUDIO_DIR = process.env.BABELSEEKER_MEDIA_DIR || path.resolve(__dirname, "../../generated-artifacts/babelseeker-preview-media/audio");
@@ -721,8 +723,26 @@ async function startServer() {
   const app = express();
   const base = `${(process.env.BASE_PATH || "/babelseeker/").replace(/\/+$/, "")}/`;
   if (process.env.BABELSEEKER_BETA === "1") {
+    const sessionSecret = process.env.SESSION_SECRET;
+    const databaseUrl = process.env.DATABASE_URL;
+    if (!sessionSecret || sessionSecret.length < 32) {
+      throw new Error("Set SESSION_SECRET (at least 32 characters) for shared beta session signing.");
+    }
+    if (!databaseUrl) {
+      throw new Error("Set DATABASE_URL to the beta project's shared PostgreSQL database.");
+    }
+    const sessionPool = new Pool({ connectionString: databaseUrl, max: 10 });
+    const sessionStore = new PostgresBetaSessionStore(sessionPool);
+    try {
+      await sessionStore.assertReady();
+    } catch (error) {
+      await sessionPool.end();
+      throw new Error("Beta session database is not ready. Apply preview/beta-session-schema.sql first.", { cause: error });
+    }
     mountBetaAccess(app, {
       password: process.env.BABELSEEKER_BETA_PASSWORD || "",
+      sessionSecret,
+      sessionStore,
       base,
       secureCookies: process.env.NODE_ENV === "production",
       lockoutMs: process.env.BABELSEEKER_BETA_E2E_TEST === "1" &&

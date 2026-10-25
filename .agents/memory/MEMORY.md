@@ -1,7 +1,7 @@
 - [Private group playtest](private-playtest.md) — user needs a protected tester URL without editor or server-source access.
 - [Mobile beta browser tests](mobile-beta-browser-tests.md) — run the authenticated beta flow against the production build; isolate optional media dependencies without weakening beta access.
 - [Path-scoped browser cookies](path-scoped-browser-cookies.md) — query Playwright cookies with a URL inside their Path scope, especially for mounted beta subdirectories.
-- [Beta session revocation](beta-session-revocation.md) — current beta sessions and logout revocations are process-local; shared deployment needs a shared signing key and revocation store.
+- [Beta session revocation](beta-session-revocation.md) — use shared signing and PostgreSQL revocation epochs; fail closed when the shared store is unavailable.
 - [Video framing](video-framing.md) — landscape promos must fill native 16:9 frames; no portrait footage with blurred side panels.
 - [Product audience](product-audience.md) — all-age game with Gen Z-led promotion; cheerful 3D ZAPI searches in real Earth cities.
 - [Retryable locale downloads](retryable-locale-downloads.md) — failed browser module imports can stay cached; use fresh same-origin requests for catalogs that need in-session retry.
