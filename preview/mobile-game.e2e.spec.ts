@@ -963,7 +963,7 @@ test("beta language works without JavaScript, with keyboard selection and on nar
   try {
     await page.goto(betaUrl());
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.locator(".beta-zapi-art")).toBeVisible();
+    await expect(page.locator(".beta-zapi-art")).toHaveCount(0);
     await expect(page.getByLabel("Language", { exact: true })).toHaveValue("en");
     await expect(page).toHaveTitle("BabelSeeker — Private playtest");
     await page.keyboard.press("Tab");

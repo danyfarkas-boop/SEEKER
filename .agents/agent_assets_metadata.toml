@@ -172,3 +172,17 @@ mtime_ms = 1792926302366
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/9eeb8680-990d-404b-833a-aba8eff826cd/d17c74e8-81d3-4694-bcde-32e059e44cb3"
 storage_version_token = "1792926324523957"
 content_type = "video/mp4"
+
+[[outputs]]
+id = "rmI45lA5b4W3HX8MYC-Ik"
+uri = "file://generated-artifacts/BabelSeeker_Raport_Verificare.html"
+type = "html"
+title = "BabelSeeker — raportul verificării amănunțite"
+description = "Rezultate confirmate, remedieri executate, probleme AI și multiplayer, diferențe față de versiunea publicată și limitele testării. Raport HTML care se poate deschide și tipări."
+logical_id = "c80cda47-0f61-4827-be98-e1d6ab01f82b"
+content_hash = "sha256:4bb5659b0143f407d0d948f548fcf5eb9aa7bee10d8076cbdd78f7eb1558367a"
+size = 10371
+mtime_ms = 1792933000684
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/c80cda47-0f61-4827-be98-e1d6ab01f82b/58abc49b-0848-46c5-bc52-13f8b18f4ace"
+storage_version_token = "1792933125578478"
+content_type = "text/html"

@@ -19,6 +19,11 @@ export class PostgresBetaSessionStore implements BetaSessionStore {
   constructor(private readonly pool: Pool) {}
 
   async assertReady() {
+    // Publish copies schema, not development rows. Seed this singleton as data,
+    // without running schema mutations at application startup.
+    await this.pool.query(
+      "INSERT INTO beta_session_state (id, epoch) VALUES (1, 1) ON CONFLICT (id) DO NOTHING",
+    );
     const result = await this.pool.query<{ epoch: string }>(
       "SELECT epoch::text AS epoch FROM beta_session_state WHERE id = 1",
     );

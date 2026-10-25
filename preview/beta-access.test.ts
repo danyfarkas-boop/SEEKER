@@ -192,6 +192,27 @@ test("beta denies access when shared session storage is unavailable", async () =
   }
 });
 
+test("session startup seeds missing singleton data without resetting an existing epoch", async () => {
+  let epoch: string | undefined;
+  const pool = {
+    async query(sql: string) {
+      if (sql.startsWith("INSERT INTO beta_session_state")) {
+        epoch ??= "1";
+        return { rows: [] };
+      }
+      if (sql.startsWith("SELECT epoch")) return { rows: epoch ? [{ epoch }] : [] };
+      if (sql.startsWith("SELECT count(*)")) return { rows: [{ count: "0" }] };
+      throw new Error("Unexpected startup query");
+    },
+  };
+  const store = new PostgresBetaSessionStore(pool as unknown as Pool);
+  await store.assertReady();
+  assert.equal(epoch, "1");
+  epoch = "42";
+  await store.assertReady();
+  assert.equal(epoch, "42");
+});
+
 test("PostgreSQL-backed beta sessions share login and logout across two server instances", {
   skip: !process.env.DATABASE_URL,
 }, async () => {
