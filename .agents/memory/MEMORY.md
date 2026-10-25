@@ -2,3 +2,4 @@
 - [Mobile beta browser tests](mobile-beta-browser-tests.md) — run the authenticated beta flow against the production build; isolate optional media dependencies without weakening beta access.
 - [Path-scoped browser cookies](path-scoped-browser-cookies.md) — query Playwright cookies with a URL inside their Path scope, especially for mounted beta subdirectories.
 - [Video framing](video-framing.md) — landscape promos must fill native 16:9 frames; no portrait footage with blurred side panels.
+- [Product audience](product-audience.md) — all-age game with Gen Z-led promotion; cheerful 3D ZAPI searches in real Earth cities.

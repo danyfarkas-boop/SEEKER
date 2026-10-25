@@ -72,3 +72,89 @@ mtime_ms = 1792925194871
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/52aace4a-df28-488d-8fc6-721368988236/e57c170d-4e9f-497e-9f7b-23ba6c3b4425"
 storage_version_token = "1792925219054452"
 content_type = "video/mp4"
+
+[[outputs]]
+id = "xPCcwvBYNueHU3mhV0e19"
+uri = "file://generated-artifacts/city-voice-02.mp3"
+type = "audio"
+title = "BabelSeeker cheerful scene narration"
+description = "Text-to-speech audio: Meet ZAPI, your magical guide. She's hiding in London today. Look closely. What could the city around her reveal?"
+logical_id = "fa7d5c79-86d1-46c6-a0d8-d06e28419050"
+
+[[outputs]]
+id = "qfINXGXnrixVDeL6Y6RgS"
+uri = "file://generated-artifacts/city-voice-01.mp3"
+type = "audio"
+title = "BabelSeeker cheerful scene narration"
+description = "Text-to-speech audio: Meet BabelSeeker: a real-world guessing game. ZAPI hides somewhere on Earth. Your challenge? Follow her clues and find her!"
+logical_id = "c2909b00-014b-4562-a2af-ec659c5f9050"
+
+[[outputs]]
+id = "-vgz6znUxMKQdzE3dJ6GP"
+uri = "file://generated-artifacts/city-voice-04.mp3"
+type = "audio"
+title = "BabelSeeker cheerful scene narration"
+description = "Text-to-speech audio: Next stop, Paris! From famous landmarks to hidden corners, every new location gives you another mystery to solve."
+logical_id = "e641a8d6-e89a-4d4d-8a1f-1df25ddca35c"
+
+[[outputs]]
+id = "RzNaqlvtaGDoYUn0QqkFo"
+uri = "file://generated-artifacts/city-voice-03.mp3"
+type = "audio"
+title = "BabelSeeker cheerful scene narration"
+description = "Text-to-speech audio: Check the picture. Listen to the clues in your language. Then place your pin on the map. You've got three guesses!"
+logical_id = "013fc984-91f5-40e6-8e29-1097cd81544f"
+
+[[outputs]]
+id = "L6ebvym9CPWH9kMgxca5D"
+uri = "file://generated-artifacts/city-voice-05.mp3"
+type = "audio"
+title = "BabelSeeker cheerful scene narration"
+description = "Text-to-speech audio: Now, Tokyo! Bright streets, fresh clues, another discovery. How much of the world can you recognise?"
+logical_id = "db48334d-22bf-4e9d-9e44-8de65197cf33"
+
+[[outputs]]
+id = "cl966u_I6kS1_Ybt3UlZ1"
+uri = "file://generated-artifacts/city-voice-07.mp3"
+type = "audio"
+title = "BabelSeeker cheerful scene narration"
+description = "Text-to-speech audio: Keep exploring and build your skills. Earn explorer badges as you progress, and turn every new challenge into a proud achievement."
+logical_id = "04793696-9f53-47f4-a235-b5a2e5f02d82"
+
+[[outputs]]
+id = "P-dtCkEXghRiZ5SiyG5ud"
+uri = "file://generated-artifacts/city-voice-08.mp3"
+type = "audio"
+title = "BabelSeeker cheerful scene narration"
+description = "Text-to-speech audio: Made for curious minds of every age. Bring your friends, share the fun, and discover more. BabelSeeker. Play beyond language."
+logical_id = "9753efd3-6dcf-4218-ac7a-3def9bdcac30"
+
+[[outputs]]
+id = "kmqOyZGxMepmjNZwyIwRX"
+uri = "file://generated-artifacts/city-voice-06.mp3"
+type = "audio"
+title = "BabelSeeker cheerful scene narration"
+description = "Text-to-speech audio: London, Paris, Tokyo, Washington. Different places, one exciting challenge. Work out the location, find ZAPI, and celebrate your discovery!"
+logical_id = "7a579969-fff4-45e6-bdd3-954844f6d7c8"
+
+[[outputs]]
+id = "so0o9qiQEzY1gsxjGtYJA"
+uri = "file://generated-artifacts/city-ad-cheerful-music.mp3"
+type = "audio"
+title = "generated_music"
+description = "Generated music: Bright upbeat feel-good instrumental for a colorful 3D travel guessing game advert, youthful friendly optimistic energy, bouncy indie pop drums, playful marimba plucks, warm bass, sp…"
+logical_id = "c621bf3a-b501-4b74-8faf-aa7cb35714c8"
+
+[[outputs]]
+id = "_aHVxdwTeIFtsx7O5uqsW"
+uri = "file://generated-artifacts/BabelSeeker_Find_ZAPI_World_Cities_16x9_720p.mp4"
+type = "video"
+title = "BabelSeeker — Găsește-o pe ZAPI în orașele lumii"
+description = "Videoclip refăcut integral: început vesel și explicativ, ZAPI în animație 3D, ascunzători în Londra, Paris și Tokyo, descoperire și ecusoane în Washington. Narațiune nouă în engleză britanică și muzică optimistă. 64 de secunde, 16:9 nativ pe tot ecranul, 720p."
+logical_id = "e33b21d0-e7ab-4928-860b-b2ae50aedc4d"
+content_hash = "sha256:56d5b02935c14020c724ca80a5cff70022a4f1611f541de282a43dde368a91b4"
+size = 34569022
+mtime_ms = 1792925925967
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/e33b21d0-e7ab-4928-860b-b2ae50aedc4d/71d8cbbf-5183-47d0-893e-d75fde93a645"
+storage_version_token = "1792925954686498"
+content_type = "video/mp4"
