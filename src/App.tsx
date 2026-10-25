@@ -182,6 +182,20 @@ function MobileMapJoystick({ isDarkMode }: { isDarkMode: boolean }) {
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const panByKey: Record<string, { dx: number; dy: number }> = {
+      ArrowUp: { dx: 0, dy: -56 },
+      ArrowDown: { dx: 0, dy: 56 },
+      ArrowLeft: { dx: -56, dy: 0 },
+      ArrowRight: { dx: 56, dy: 0 },
+    };
+    const pan = panByKey[e.key];
+    if (!pan) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.dispatchEvent(new CustomEvent('babel-map-joystick-pan', { detail: pan }));
+  };
+
   return (
     <div className="flex flex-col items-center justify-center shrink-0 select-none">
       <div
@@ -190,9 +204,14 @@ function MobileMapJoystick({ isDarkMode }: { isDarkMode: boolean }) {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onKeyDown={handleKeyDown}
+        role="group"
+        tabIndex={0}
+        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+        aria-label="Navigare hartă: săgeata sus spre nord, jos spre sud, stânga spre vest și dreapta spre est."
         style={{ touchAction: 'none' }}
         title="Joystick Navigare Hartă Sus"
-        className={`relative w-[68px] h-[68px] rounded-full border-2 flex items-center justify-center cursor-grab active:cursor-grabbing shadow-inner ${
+        className={`relative w-[68px] h-[68px] rounded-full border-2 flex items-center justify-center cursor-grab active:cursor-grabbing shadow-inner focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-2 ${
           isDarkMode
             ? 'bg-slate-950 border-blue-500/60 shadow-[0_0_14px_rgba(59,130,246,0.3)]'
             : 'bg-slate-100 border-blue-400 shadow-inner'
@@ -221,7 +240,7 @@ function MobileMapJoystick({ isDarkMode }: { isDarkMode: boolean }) {
         </div>
       </div>
       <span className="text-[8px] font-mono font-extrabold uppercase tracking-wider text-blue-400 mt-0.5">
-        Joystick Hartă
+        Săgeți: hartă
       </span>
     </div>
   );

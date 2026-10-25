@@ -347,6 +347,16 @@ async function navigateMapWithMobileControls(
   await expect.poll(async () => Number(await map.getAttribute("data-map-zoom"))).toBe(zoomBefore);
 
   const mapPane = map.locator(".leaflet-map-pane");
+  await joystick.focus();
+  await expect(joystick).toBeFocused();
+  await expect.poll(() => joystick.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe("none");
+  for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) {
+    const paneBefore = await mapPane.getAttribute("style");
+    await page.keyboard.press(key);
+    await expect.poll(() => mapPane.getAttribute("style")).not.toBe(paneBefore);
+  }
+  await expect(page.getByRole("button", { name: /Confirmă marcajul #1/i })).toBeDisabled();
+
   const paneBefore = await mapPane.getAttribute("style");
   const joystickBounds = (await joystick.boundingBox())!;
   const centerX = joystickBounds.x + joystickBounds.width / 2;
