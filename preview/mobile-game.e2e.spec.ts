@@ -439,6 +439,60 @@ test("beta round keeps an unconfirmed pin after rotating from portrait to landsc
   assertNoBrowserFailures();
 });
 
+test("authenticated game controls stay accessible on compact desktop landscape", async ({ page }) => {
+  const viewport = { width: 844, height: 390 };
+  const assertNoBrowserFailures = monitorBrowserFailures(page);
+  const map = await startAuthenticatedRound(page, viewport);
+
+  expect(await page.evaluate(() => window.matchMedia("(orientation: landscape)").matches)).toBe(true);
+  const assertFullyVisible = async (locator: Locator, description: string) => {
+    await expect(locator, description).toBeVisible();
+    await expect(locator, description).toBeInViewport({ ratio: 1 });
+    const bounds = await locator.boundingBox();
+    expect(bounds, `${description} must have visible bounds`).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+    expect(bounds!.y).toBeGreaterThanOrEqual(0);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewport.height);
+  };
+
+  await assertFullyVisible(map, "The game map");
+  const mapBounds = (await map.boundingBox())!;
+  expect(mapBounds.width).toBeGreaterThanOrEqual(300);
+
+  const placePin = page.getByRole("button", { name: /marcaj.*hartă/i });
+  const confirmPin = page.getByRole("button", { name: /Confirmă marcajul #1/i });
+
+  const assertActionReachable = async (locator: Locator, description: string) => {
+    await expect(locator, description).toBeVisible();
+    await locator.scrollIntoViewIfNeeded();
+    const bounds = await locator.boundingBox();
+    expect(bounds, `${description} must have visible bounds`).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+    const centerY = bounds!.y + bounds!.height / 2;
+    expect(centerY, `${description} must be reachable in the viewport`).toBeGreaterThanOrEqual(0);
+    expect(centerY, `${description} must be reachable in the viewport`).toBeLessThanOrEqual(viewport.height);
+  };
+
+  // Pin actions remain reachable through the vertically scrollable sidebar;
+  // verify their targets without introducing horizontal scrolling.
+  await assertActionReachable(placePin, "Place pin");
+  await assertActionReachable(confirmPin, "Confirm pin");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+  expect(await page.evaluate(() => window.scrollX)).toBe(0);
+
+  await placePin.click();
+  await expect(confirmPin).toBeEnabled();
+  await confirmPin.click();
+
+  const nextRound = page.locator("main").getByRole("button", { name: "Runda Următoare", exact: true });
+  await assertActionReachable(nextRound, "Next round");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+  expect(await page.evaluate(() => window.scrollX)).toBe(0);
+  assertNoBrowserFailures();
+});
+
 async function placeAndConfirmPin(page: Page) {
   const placePin = page.getByRole("button", { name: /marcaj.*hartă/i });
   await expect(placePin).toBeVisible({ timeout: 20_000 });
