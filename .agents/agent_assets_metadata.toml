@@ -58,3 +58,17 @@ mtime_ms = 1792924407215
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/492c81d2-ccca-4297-bfe8-7d15e001fa48/2a9fd6ee-a614-45a1-8588-e3d9a8420218"
 storage_version_token = "1792924426930676"
 content_type = "video/mp4"
+
+[[outputs]]
+id = "31pOFHyJ4rJbThlZA3wXU"
+uri = "file://generated-artifacts/BabelSeeker_ZAPI_Adventure_16x9_720p.mp4"
+type = "video"
+title = "BabelSeeker — aventura cu ZAPI, varianta corectată"
+description = "60 secunde, 16:9 pe tot ecranul, 720p. ZAPI se ascunde, jucătorii o caută și o descoperă, apoi fiecare primește un ecuson. Motocicleta merge înainte, condusă de băiat, cu fata în spate. Vocea și muzica originale sunt păstrate."
+logical_id = "52aace4a-df28-488d-8fc6-721368988236"
+content_hash = "sha256:e302b54321897cfa50105eb47b0f1dd13c48f24f2f32ab4fd544ca7a83f147ab"
+size = 53320176
+mtime_ms = 1792925194871
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/52aace4a-df28-488d-8fc6-721368988236/e57c170d-4e9f-497e-9f7b-23ba6c3b4425"
+storage_version_token = "1792925219054452"
+content_type = "video/mp4"
