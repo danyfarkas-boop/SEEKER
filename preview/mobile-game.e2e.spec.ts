@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { BETA_MESSAGES } from "./beta-messages";
+import { BETA_MESSAGES, betaDirection, type BetaLanguage } from "./beta-messages";
 
 const betaPassword = process.env.BABELSEEKER_BETA_PASSWORD;
 const betaBasePath = process.env.BASE_PATH || "/";
@@ -217,7 +217,6 @@ test("beta access and the chosen language work from a protected subdirectory @su
   expect((await page.request.get(`${appUrl}/api/rooms`)).status()).toBe(401);
 
   await page.getByRole("combobox").selectOption("ro");
-  await page.locator('form[method="get"] button').click();
   await expect(page).toHaveURL(`${baseUrl}?lang=ro`);
   await expect(page.locator("html")).toHaveAttribute("lang", "ro");
   await expect(page.getByRole("combobox")).toHaveValue("ro");
@@ -560,13 +559,155 @@ test("a failed language download preserves the waiting game and audio, then retr
   expect(page.url()).toBe(gameUrl);
 });
 
-test("beta language works without JavaScript, with keyboard selection and on narrow RTL screens", async ({ browser }) => {
+async function expectGateLanguage(page: Page, code: BetaLanguage) {
+  const text = BETA_MESSAGES[code];
+  await expect(page.locator("html")).toHaveAttribute("lang", code);
+  await expect(page.locator("html")).toHaveAttribute("dir", betaDirection(code));
+  await expect(page.locator(".beta-gate")).toHaveAttribute("dir", betaDirection(code));
+  await expect(page).toHaveTitle(`BabelSeeker — ${text.title}`);
+  await expect(page.locator(".beta-subtitle")).toHaveText(text.title);
+  await expect(page.locator(".beta-instructions")).toHaveText(text.instructions);
+  await expect(page.locator(".beta-language-label")).toHaveText(text.language);
+  await expect(page.locator(".beta-password-label")).toHaveText(text.password);
+  await expect(page.locator(".beta-enter")).toHaveText(text.enter);
+  await expect(page.locator(".beta-note")).toHaveText(text.note);
+  await expect(page.locator(".beta-apply")).toHaveText(text.apply);
+  await expect(page.locator("#language")).toHaveValue(code);
+  await expect(page.locator('input[type="hidden"][name="lang"]')).toHaveValue(code);
+}
+
+test("selecting Magyar immediately translates the whole gate without submitting or losing the password @subdirectory", async ({ page }) => {
+  const assertNoBrowserFailures = monitorBrowserFailures(page);
+  const requests: { method: string; url: string }[] = [];
+  page.on("request", request => requests.push({ method: request.method(), url: request.url() }));
+  await page.goto(betaUrl());
+  await expectGateLanguage(page, "en");
+  await expect(page.locator(".beta-apply")).toBeHidden();
+  const password = page.locator("#password");
+  const typed = "unsubmitted-language-test";
+  await password.fill(typed);
+  const before = requests.length;
+  await page.locator("#language").selectOption("hu");
+  await expectGateLanguage(page, "hu");
+  await expect(password).toHaveValue(typed);
+  expect(requests.slice(before)).toEqual([]);
+  expect(page.url()).toBe(`${betaUrl()}?lang=hu`);
+  expect((await page.context().cookies(betaUrl())).find(cookie => cookie.name === "babelseeker_beta_language")?.value).toBe("hu");
+  await page.reload();
+  await expectGateLanguage(page, "hu");
+  await page.goto(betaUrl()); // Verify the cookie too, independently of ?lang.
+  await expectGateLanguage(page, "hu");
+  await password.fill(typed);
+  for (const code of Object.keys(BETA_MESSAGES) as BetaLanguage[]) {
+    await page.locator("#language").selectOption(code);
+    await expectGateLanguage(page, code);
+    await expect(password).toHaveValue(typed);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  }
+  await page.locator("#language").evaluate((select: HTMLSelectElement) => {
+    for (const code of ["ro", "ar", "hu", "he", "fr", "hu"]) {
+      select.value = code;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+  await expectGateLanguage(page, "hu");
+  await expect(password).toHaveValue(typed);
+  expect(requests.some(request => request.method === "POST")).toBe(false);
+  expect(requests.every(request => !request.url.includes(typed))).toBe(true);
+  expect(await page.evaluate(value =>
+    document.cookie.includes(value) ||
+    Object.values(localStorage).some(item => String(item).includes(value)) ||
+    Object.values(sessionStorage).some(item => String(item).includes(value)), typed)).toBe(false);
+  assertNoBrowserFailures();
+  const response = await Promise.all([
+    page.waitForResponse(response => response.request().method() === "POST"),
+    page.locator(".beta-enter").click(),
+  ]);
+  expect(response[0].status()).toBe(401); // Changes did not consume attempts.
+  expect(new URLSearchParams(response[0].request().postData()!).get("lang")).toBe("hu");
+  await expect(page.getByRole("alert")).toHaveText(BETA_MESSAGES.hu.incorrect);
+  await password.fill("preserved-after-error");
+  for (const code of Object.keys(BETA_MESSAGES) as BetaLanguage[]) {
+    await page.locator("#language").selectOption(code);
+    await expectGateLanguage(page, code);
+    await expect(page.getByRole("alert")).toHaveText(BETA_MESSAGES[code].incorrect);
+    await expect(password).toHaveValue("preserved-after-error");
+  }
+  for (const resource of ["assets/test.js", "api/rooms", "locales/he.json", "server.ts"]) {
+    expect((await page.request.get(`${betaUrl()}${resource}`)).status()).toBe(401);
+  }
+});
+
+test("language persists through blocked cookies and reveals the explicit fallback if all persistence is unavailable @subdirectory", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "cookie", {
+      get() { return ""; },
+      set() { throw new Error("Cookie persistence denied"); },
+    });
+  });
+  await page.goto(`${betaUrl()}?lang=ro`);
+  await page.locator("#password").fill("stay-in-field");
+  await page.locator("#language").selectOption("hu");
+  await expectGateLanguage(page, "hu");
+  await expect(page.locator("#password")).toHaveValue("stay-in-field");
+  await expect(page.locator(".beta-apply")).toBeHidden();
+  await page.reload();
+  await expectGateLanguage(page, "hu");
+  await page.evaluate(() => {
+    history.replaceState = () => { throw new Error("History persistence denied"); };
+  });
+  await page.locator("#language").selectOption("he");
+  await expectGateLanguage(page, "he");
+  await expect(page.locator(".beta-apply")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText(BETA_MESSAGES.he.apply);
+  await page.locator(".beta-apply").click();
+  await expect(page).toHaveURL(`${betaUrl()}?lang=he`);
+  await expectGateLanguage(page, "he");
+});
+
+test("ZAPI recalculates contact and leaves controls usable after live RTL language changes", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T00:00:00Z"));
+  await page.setViewportSize({ width: 390, height: 1200 });
+  await page.goto(betaUrl());
+  for (const code of ["ar", "he", "hu"] as const) {
+    await page.locator("#language").selectOption(code);
+    await expectGateLanguage(page, code);
+    await page.locator("#language").evaluate((select: HTMLSelectElement) => {
+      // selectOption changes the value without moving focus from the password.
+      // Simulate leaving the selector before measuring the inactivity delay.
+      select.focus();
+      select.blur();
+    });
+    await page.clock.runFor(11200);
+    await expect(page.locator(".beta-zapi-flight")).toHaveAttribute("data-phase", "language");
+    const point = (await page.locator(".beta-wand-point").boundingBox())!;
+    const control = (await page.locator("#language").boundingBox())!;
+    expect(Math.abs(point.x - (betaDirection(code) === "rtl" ? control.x : control.x + control.width))).toBeLessThan(2);
+    await page.locator("#password").fill("still-editable");
+    await expect(page.locator(".beta-zapi-flight")).toHaveAttribute("data-phase", "idle");
+    await expect(page.locator("#password")).toHaveValue("still-editable");
+    // Preserve the original face during language changes and pointer interaction.
+    await page.mouse.move(0, 0);
+    await expect(page.locator(".beta-zapi-pupil")).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect.poll(async () => {
+      const r = (await page.locator(".beta-zapi-art").boundingBox())!;
+      return r.x >= 0 && r.y >= 0 && r.x + r.width <= 320 && r.y + r.height <= 568;
+    }).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.setViewportSize({ width: 390, height: 1200 });
+    await page.locator("#language").scrollIntoViewIfNeeded();
+  }
+});
+
+test("beta language works without JavaScript, with keyboard selection and on narrow RTL screens @subdirectory", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, locale: "ro-RO", viewport: { width: 320, height: 568 } });
   const page = await context.newPage();
   const requests: string[] = [];
   page.on("request", request => requests.push(request.url()));
   try {
-    await page.goto(appUrl);
+    await page.goto(betaUrl());
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator(".beta-zapi-art")).toBeVisible();
     await expect(page.getByLabel("Language", { exact: true })).toHaveValue("en");
@@ -606,13 +747,13 @@ test("beta language works without JavaScript, with keyboard selection and on nar
       await expect(page.locator('form[method="post"] button')).toBeInViewport();
       await page.setViewportSize({ width: 320, height: 568 });
     }
-    expect(requests.every(url => ["/", "/beta/login"].includes(new URL(url).pathname))).toBe(true);
+    expect(requests.every(url => [betaBasePath, `${betaBasePath}beta/login`].includes(new URL(url).pathname))).toBe(true);
     for (const path of ["/api/rooms", "/assets/test.js", "/audio/intro.wav", "/locales/he.json", "/server.ts", "/src/i18n.ts", "/.env"]) {
       expect((await page.request.get(`${appUrl}${path}`)).status()).toBe(401);
     }
-    await page.goto(`${appUrl}/?lang=unsupported`);
+    await page.goto(`${betaUrl()}?lang=unsupported`);
     await expect(page.getByRole("combobox")).toHaveValue("en");
-    await page.goto(appUrl);
+    await page.goto(betaUrl());
     await expect(page.getByRole("combobox")).toHaveValue("en");
   } finally {
     await context.close();
@@ -718,7 +859,7 @@ test("reduced motion leaves beta controls static and usable", async ({ page }) =
     }))).toEqual({ animation: "none", opacity: "0" });
   }
   await page.getByRole("combobox").selectOption("ro");
-  await page.locator('form[method="get"] button').click();
+  await expectGateLanguage(page, "ro");
   await expect(page.getByRole("combobox")).toHaveValue("ro");
   await page.locator("#password").fill("still-usable");
   await expect(page.locator("#password")).toHaveValue("still-usable");
@@ -734,7 +875,11 @@ test("ZAPI progresses in real time and preserves her original face on touch", as
   await page.screenshot({ path: "generated-artifacts/zapi-language-contact.jpg" });
   await page.waitForTimeout(1500);
   await expect(flight).toHaveAttribute("data-phase", "language");
-  expect(await page.locator(".beta-wand-point").boundingBox()).toEqual(contact);
+  const heldContact = (await page.locator(".beta-wand-point").boundingBox())!;
+  // Mobile SVG geometry can round by a fraction of a CSS pixel between frames.
+  for (const coordinate of ["x", "y", "width", "height"] as const) {
+    expect(heldContact[coordinate]).toBeCloseTo(contact![coordinate], 0);
+  }
   await expect(flight).toHaveAttribute("data-phase", "transit");
   await expect(page.locator(".beta-zapi-dust").first()).toBeVisible();
   await page.waitForTimeout(550);
@@ -747,7 +892,10 @@ test("ZAPI progresses in real time and preserves her original face on touch", as
   await page.touchscreen.tap(2, 998);
   await expect(page.locator(".beta-zapi-pupil")).toHaveCount(0);
   await page.touchscreen.tap(388, 2);
-  expect(await page.locator(".beta-zapi-art").boundingBox()).toEqual(home);
+  const afterTouch = (await page.locator(".beta-zapi-art").boundingBox())!;
+  for (const coordinate of ["x", "y", "width", "height"] as const) {
+    expect(afterTouch[coordinate]).toBeCloseTo(home![coordinate], 0);
+  }
   await page.screenshot({ path: "generated-artifacts/zapi-rest-gaze.jpg" });
   assertNoBrowserFailures();
 });
@@ -844,7 +992,7 @@ test("ZAPI stays on-screen across scroll, resize, short screens and RTL error la
       expect(r.y).toBeGreaterThanOrEqual(0);
       expect(r.x + r.width).toBeLessThanOrEqual(width);
       expect(r.y + r.height).toBeLessThanOrEqual(height);
-      for (const control of await page.locator("select,input:not([type=hidden]),button").all()) {
+      for (const control of await page.locator("select:visible,input:not([type=hidden]):visible,button:visible").all()) {
         const c = (await control.boundingBox())!;
         expect(r.x + r.width <= c.x || r.x >= c.x + c.width ||
           r.y + r.height <= c.y || r.y >= c.y + c.height).toBe(true);
@@ -891,6 +1039,21 @@ test("throttled beta response preserves the selected language and protects the g
   await expect(page.getByRole("combobox")).toHaveValue("fr");
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
   expect((await page.request.get(`${appUrl}/api/rooms`)).status()).toBe(401);
+
+  await page.locator("#password").fill("preserved-while-throttled");
+  await page.waitForTimeout(1100);
+  let remaining = retryAfter;
+  for (const code of Object.keys(BETA_MESSAGES) as BetaLanguage[]) {
+    await page.locator("#language").selectOption(code);
+    await expectGateLanguage(page, code);
+    const seconds = Number((await alert.textContent())!.match(/\d+/)![0]);
+    expect(seconds).toBeLessThanOrEqual(remaining);
+    expect(seconds).toBeLessThanOrEqual(Math.max(0, retryAfter - 1));
+    remaining = seconds;
+    await expect(alert).toHaveText(`${BETA_MESSAGES[code].throttled} ${BETA_MESSAGES[code].waitTime.replace("{seconds}", String(seconds))}`);
+    await expect(page.locator("#password")).toHaveValue("preserved-while-throttled");
+  }
+  await page.locator("#language").selectOption("fr");
 
   // The isolated browser server uses a 3-second lockout; production remains 10 minutes.
   await page.waitForTimeout(retryAfter * 1000 + 100);

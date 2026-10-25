@@ -26,3 +26,15 @@ Chromium mobile emulation can emit a startup viewport resize with unchanged dime
 **Why:** Treating every startup resize as user activity canceled the first decorative demonstration; advancing the fake clock before a media-change event arrived counted the idle delay from the wrong point.
 
 **How to apply:** Distinguish actual geometry changes from duplicate viewport notifications. In clock-driven browser tests, wait for the observable layout or preference response before advancing timers; retain a real-time check for animation progression.
+
+Playwright's `selectOption` changes a native selector without necessarily moving focus away from a previously edited password field.
+
+**Why:** An inactivity-animation test incorrectly expected flight while the password still had focus; the controller was correctly keeping the decoration idle.
+
+**How to apply:** When simulating leaving the language control before an idle countdown, explicitly focus then blur it, or blur the actual active element. Do not weaken the production rule that pauses decoration while a field is focused.
+
+Use subpixel tolerance rather than exact object equality when comparing real-time mobile SVG bounds.
+
+**Why:** Chromium reported a 0.03 CSS-pixel difference for a stationary wand point across frames, causing a false animation failure.
+
+**How to apply:** Keep phase/contact assertions strict, but allow less than half a CSS pixel of geometric rounding in stationary-bound comparisons.

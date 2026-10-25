@@ -2,6 +2,7 @@ import express, { type Express, type Request, type Response } from "express";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { BETA_MESSAGES, betaLanguage, betaDirection, type BetaLanguage } from "./beta-messages";
 import { betaZapiMarkup, betaZapiStyles, betaZapiScript, betaZapiScriptHash } from "./beta-zapi";
+import { betaLanguageScript, betaLanguageScriptHash } from "./beta-language";
 
 const SESSION_SECONDS = 8 * 60 * 60;
 const MAX_REVOKED_SESSIONS = 10_000;
@@ -84,7 +85,7 @@ export function mountBetaAccess(app: Express, options: BetaOptions) {
   function loginPage(res: Response, language: BetaLanguage, status: 200 | 401 | 429 = 200, retryAfterSeconds = 0) {
     const text = BETA_MESSAGES[language];
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'sha256-${betaZapiScriptHash}'; script-src-attr 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
+    res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'sha256-${betaZapiScriptHash}' 'sha256-${betaLanguageScriptHash}'; script-src-attr 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
     return res.status(status).type("html").send(`<!doctype html>
 <html lang="${language}" dir="${betaDirection(language)}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>BabelSeeker — ${escapeHtml(text.title)}</title>
@@ -101,16 +102,17 @@ main.beta-gate{display:grid;position:relative;grid-template-columns:minmax(0,1fr
 .beta-gate .beta-language-label{margin-top:24px}
 ${betaZapiStyles}
 </style>
-<main class="beta-gate" dir="${betaDirection(language)}"><h1 class="beta-brand"><bdi>BabelSeeker</bdi></h1><p class="beta-subtitle">${escapeHtml(text.title)}</p>
+<main class="beta-gate" data-secure-cookie="${options.secureCookies}" dir="${betaDirection(language)}"><h1 class="beta-brand"><bdi>BabelSeeker</bdi></h1><p class="beta-subtitle">${escapeHtml(text.title)}</p>
 <form method="get" action="${escapeHtml(base)}">
 <label class="beta-language-label" for="language">${escapeHtml(text.language)}</label>
 <span class="beta-target beta-language-target">
 <select id="language" name="lang">${Object.entries(BETA_MESSAGES).map(([code, entry]) =>
   `<option value="${code}" lang="${code}" dir="${betaDirection(code as BetaLanguage)}"${code === language ? " selected" : ""}>${escapeHtml(entry.nativeName)}</option>`).join("")}</select>
 </span>
-<button class="beta-apply" type="submit">${escapeHtml(text.apply)}</button></form>
+<button class="beta-apply" type="submit">${escapeHtml(text.apply)}</button>
+<span class="beta-language-notice" role="status" hidden></span></form>
 <p class="beta-instructions">${escapeHtml(text.instructions)}</p>
-${status !== 200 ? `<p role="alert" class="error beta-error">${escapeHtml(status === 429
+    ${status !== 200 ? `<p role="alert" class="error beta-error" data-status="${status}" data-retry-seconds="${retryAfterSeconds}">${escapeHtml(status === 429
       ? `${text.throttled} ${text.waitTime.replace("{seconds}", String(retryAfterSeconds))}`
       : text.incorrect)}</p>` : ""}
 <form method="post" action="${escapeHtml(base)}beta/login">
@@ -122,7 +124,7 @@ ${status !== 200 ? `<p role="alert" class="error beta-error">${escapeHtml(status
 <button class="beta-enter" type="submit">${escapeHtml(text.enter)}</button></form>
 <small class="beta-note">${escapeHtml(text.note)}</small>
 ${betaZapiMarkup}
-</main><script>${betaZapiScript}</script></html>`);
+</main><script>${betaLanguageScript}</script><script>${betaZapiScript}</script></html>`);
   }
 
   app.get(`${base}healthz`, (_req, res) => res.json({ status: "ok" }));

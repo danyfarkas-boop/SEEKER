@@ -164,7 +164,7 @@ test("first visit ignores browser language and uses only English messages", asyn
     for (const field of ["instructions", "password", "enter", "note", "language", "apply"] as const) {
       assert.ok(html.includes(BETA_MESSAGES.en[field]));
     }
-    assert.doesNotMatch(html, /Introdu parola|Test privat|<link|\/assets\/|\/src\//);
+    assert.doesNotMatch(html.replace(/<script>[\s\S]*?<\/script>/g, ""), /Introdu parola|Test privat|<link|\/assets\/|\/src\//);
     assert.match(response.headers.get("content-security-policy")!, /default-src 'none'/);
     assert.equal(response.headers.get("cache-control"), "no-store");
   } finally { await f.close(); }
@@ -183,7 +183,7 @@ test("small beta catalog exactly matches the game's native language options", as
   }
 });
 
-test("ZAPI allows only its exact embedded controller and never exposes game resources", async () => {
+test("the gate allows only its exact language and ZAPI controllers and never exposes game resources", async () => {
   const f = await fixture();
   try {
     const response = await f.get("/");
@@ -193,17 +193,18 @@ test("ZAPI allows only its exact embedded controller and never exposes game reso
     assert.match(csp, /img-src data:/);
     assert.doesNotMatch(csp, /https:|img-src 'self'|script-src 'unsafe-inline'|script-src 'self'|unsafe-eval/);
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-    assert.equal(scripts.length, 1);
-    const hash = createHash("sha256").update(scripts[0][1]).digest("base64");
-    assert.ok(csp.includes(`script-src 'sha256-${hash}';`));
+    assert.equal(scripts.length, 2);
+    const hashes = scripts.map(([, script]) => `'sha256-${createHash("sha256").update(script).digest("base64")}'`);
+    assert.ok(csp.includes(`script-src ${hashes.reverse().join(" ")};`));
     assert.ok(csp.includes("script-src-attr 'none'"));
-    assert.doesNotMatch(scripts[0][1], /\.value\b|fetch\(|XMLHttpRequest|localStorage|sessionStorage|sendBeacon/);
+    assert.doesNotMatch(scripts[1][1], /\.value\b|fetch\(|XMLHttpRequest|localStorage|sessionStorage|sendBeacon/);
+    assert.doesNotMatch(scripts[0][1], /#password|name="password"|fetch\(|XMLHttpRequest|localStorage|sessionStorage|sendBeacon|innerHTML|\.submit\(/);
     assert.doesNotMatch(html, /<script src=|href="\/src\/|src="\/assets\//);
     assert.match(html, /class="beta-zapi-flight" aria-hidden="true"/);
     assert.equal((html.match(/class="beta-zapi-art"/g) || []).length, 1);
     assert.doesNotMatch(html, /beta-zapi-pupil|betaEyeLeft|betaEyeRight|function gaze/);
     assert.match(html, /<image href="data:image\/jpeg;base64,/);
-    assert.ok(Buffer.byteLength(html) < 35_000, "The public gate must stay small, not embed the full game illustration");
+    assert.ok(Buffer.byteLength(html) < 65_000, "Only the small beta catalog and illustration may be embedded");
     for (const path of ["/preview/beta-zapi-controller.js", "/preview/beta-zapi.ts", "/preview/beta-zapi-fairy.jpg", "/src/assets/images/zapi_storybook_fairy_1792622730957.jpg"]) {
       assert.equal((await f.get(path)).status, 401);
     }
@@ -248,7 +249,7 @@ for (const language of Object.keys(BETA_MESSAGES) as (keyof typeof BETA_MESSAGES
       assert.ok(blockedHtml.includes(text.waitTime.replace("{seconds}", "600")));
       assert.doesNotMatch(blockedHtml, /wrong/);
       assert.ok(blockedHtml.includes(`name="lang" value="${language}"`));
-      assert.equal((blockedHtml.match(/<script>/g) || []).length, 1);
+      assert.equal((blockedHtml.match(/<script>/g) || []).length, 2);
       assert.equal((await f.get("/assets/test.js", cookie)).status, 401);
       assert.equal((await f.get("/api/rooms", cookie)).status, 401);
     } finally { await f.close(); }
@@ -263,7 +264,7 @@ test("invalid, repeated or hostile language input safely falls back to English",
       const response = await f.get(`/?${query}`, "babelseeker_beta_language=fr");
       const html = await response.text();
       assert.match(html, /<html lang="en" dir="ltr">/);
-      assert.equal((html.match(/<script>/g) || []).length, 1);
+      assert.equal((html.match(/<script>/g) || []).length, 2);
     }
     for (const cookie of ["", "babelseeker_beta_language=xx", "babelseeker_beta_language=%E0%A4",
       "babelseeker_beta_language=__proto__"]) {

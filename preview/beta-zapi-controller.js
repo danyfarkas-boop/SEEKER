@@ -7,7 +7,7 @@
   const rest = gate.querySelector(".beta-zapi-rest");
   const targets = [...gate.querySelectorAll(".beta-target")];
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  const rtl = gate.dir === "rtl";
+  let rtl = gate.dir === "rtl";
   let phase = "idle", frame = 0, timer = 0, start = 0;
   let submitted = false, composing = false, pressing = false;
   let position = { x: 0, y: 0 }, origin = position;
@@ -168,6 +168,10 @@
     if (event.persisted) { submitted = false; composing = pressing = false; suspend(); }
   });
   motion.addEventListener("change", suspend);
+  gate.addEventListener("beta:languagechange", () => {
+    rtl = gate.dir === "rtl";
+    suspend();
+  });
   // Abort a demonstration on layout changes: never illuminate a stale location.
   const viewportKey = () => [innerWidth, innerHeight, scrollX, scrollY,
     window.visualViewport?.width, window.visualViewport?.height,
