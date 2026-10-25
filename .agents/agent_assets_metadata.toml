@@ -44,3 +44,17 @@ mtime_ms = 1792923928247
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/eab0e0fc-4a96-49bc-93ae-8f2fd7597198/e2309eba-c41b-44b7-aa98-ad7e68beef3a"
 storage_version_token = "1792923941027770"
 content_type = "video/mp4"
+
+[[outputs]]
+id = "AxmDVUKOxGxnoNsN9I1Aj"
+uri = "file://generated-artifacts/BabelSeeker_Play_Beyond_Language_NATIVE_16x9_720p.mp4"
+type = "video"
+title = "BabelSeeker — 16:9 pe tot ecranul"
+description = "Clip nou, cu 7 scene generate nativ în format orizontal. Fără laterale estompate, fără imagine verticală în centru. 60 secunde, 1280×720, cu vocea și muzica din clipul original."
+logical_id = "492c81d2-ccca-4297-bfe8-7d15e001fa48"
+content_hash = "sha256:0d8a1caada11bc6754503b6bde5c2c90f496b506ffaf6747f711656dee970df4"
+size = 63998938
+mtime_ms = 1792924407215
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/492c81d2-ccca-4297-bfe8-7d15e001fa48/2a9fd6ee-a614-45a1-8588-e3d9a8420218"
+storage_version_token = "1792924426930676"
+content_type = "video/mp4"
