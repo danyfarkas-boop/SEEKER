@@ -1091,6 +1091,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           langObj.code,
           langObj.englishName
         );
+        if (requestId !== languageRequestIdRef.current) return;
         const translatedMsgs = translatedAll.slice(0, msgTexts.length);
         const newCityCountry = translatedAll[msgTexts.length] || hiderCityCountry;
         const newLandmarkInfo = translatedAll[msgTexts.length + 1] || hiderLandmarkInfo;
@@ -1114,7 +1115,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
           speakGeminiText(lastZapiMsg, langObj.code, langObj.bcp47);
         }
       } finally {
-        setIsZapiReplying(false);
+        if (requestId === languageRequestIdRef.current) {
+          setIsZapiReplying(false);
+        }
       }
     }
   };

@@ -612,6 +612,51 @@ async function expectGateLanguage(page: Page, code: BetaLanguage) {
   await expect(page.locator('input[type="hidden"][name="lang"]')).toHaveValue(code);
 }
 
+test("the latest language choice wins when an earlier catalog download finishes last", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await stubOptionalDependencies(page);
+  await page.goto(appUrl);
+  await page.locator("#password").fill(betaPassword!);
+  await page.getByRole("button", { name: "Enter game", exact: true }).click();
+  await expect(page.getByRole("combobox").first()).toBeVisible();
+  await page.getByRole("combobox").first().selectOption("ro");
+  await page.getByRole("button", { name: "Intră în Joc" }).click();
+  await expect(page.getByTestId("game-start-button").first()).toBeVisible();
+  const languageSelector = page.locator("select[aria-label]").first();
+
+  let releaseFrenchCatalog!: () => void;
+  const frenchCatalogPaused = new Promise<void>(resolve => {
+    releaseFrenchCatalog = resolve;
+  });
+  let markFrenchRequestSeen!: () => void;
+  const frenchRequestSeen = new Promise<void>(resolve => {
+    markFrenchRequestSeen = resolve;
+  });
+  await page.route("**/locales/fr.json", async route => {
+    markFrenchRequestSeen();
+    await frenchCatalogPaused;
+    await route.continue();
+  });
+
+  const frenchResponse = page.waitForResponse(response =>
+    response.url().endsWith("/locales/fr.json") && response.request().method() === "GET");
+  await languageSelector.selectOption("fr");
+  await frenchRequestSeen;
+
+  await languageSelector.selectOption("hu");
+  await expect(page.locator("html")).toHaveAttribute("lang", "hu-HU");
+  await expect(languageSelector).toHaveValue("hu");
+  expect(await page.evaluate(() => localStorage.getItem("babel_seeker_lang"))).toBe("hu");
+
+  releaseFrenchCatalog();
+  await frenchResponse;
+
+  await expect(page.locator("html")).toHaveAttribute("lang", "hu-HU");
+  await expect(languageSelector).toHaveValue("hu");
+  expect(await page.evaluate(() => localStorage.getItem("babel_seeker_lang"))).toBe("hu");
+  await expect(page.getByTestId("game-start-button").first()).toBeVisible();
+});
+
 test("selecting Magyar immediately translates the whole gate without submitting or losing the password @subdirectory", async ({ page }) => {
   const assertNoBrowserFailures = monitorBrowserFailures(page);
   const requests: { method: string; url: string }[] = [];
