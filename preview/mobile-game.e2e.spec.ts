@@ -470,6 +470,42 @@ async function startAuthenticatedRound(page: Page, viewport: { width: number; he
   return page.locator(".leaflet-container").first();
 }
 
+test("startup catalog failure can be retried in the selected language without reloading", async ({ page }) => {
+  test.setTimeout(30_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  let catalogRequests = 0;
+  await page.route("**/locales/fr.json", async route => {
+    catalogRequests += 1;
+    if (catalogRequests < 3) {
+      await route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto(betaUrl());
+  await page.locator("#password").fill(betaPassword!);
+  await page.getByRole("button", { name: "Enter game", exact: true }).click();
+  await expect(page.getByRole("combobox").first()).toBeVisible();
+  await page.goto(`${betaUrl()}?lang=fr`);
+
+  const startupError = page.getByRole("alert");
+  await expect(startupError).toContainText("Impossible de télécharger la langue sélectionnée");
+  const documentStartedAt = await page.evaluate(() => performance.timeOrigin);
+
+  const retry = page.getByRole("button", { name: "Réessayer le téléchargement" });
+  await retry.click();
+  await expect(retry).toBeEnabled();
+  await expect(startupError).toBeVisible();
+
+  await retry.click();
+  await expect(page.getByRole("combobox").first()).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr-FR");
+  expect(catalogRequests).toBe(3);
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStartedAt);
+});
+
 test("a failed language download preserves the waiting game and audio, then retries without reload", async ({ page }) => {
   test.setTimeout(30_000);
   await page.setViewportSize({ width: 1280, height: 800 });
