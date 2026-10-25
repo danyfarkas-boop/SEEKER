@@ -725,6 +725,10 @@ async function startServer() {
       password: process.env.BABELSEEKER_BETA_PASSWORD || "",
       base,
       secureCookies: process.env.NODE_ENV === "production",
+      lockoutMs: process.env.BABELSEEKER_BETA_E2E_TEST === "1" &&
+        process.env.BABELSEEKER_PREVIEW === "1" && process.env.BABELSEEKER_BETA_LOCKOUT_MS
+        ? Number(process.env.BABELSEEKER_BETA_LOCKOUT_MS)
+        : undefined,
     });
   }
   app.use(previewPolicy(base));

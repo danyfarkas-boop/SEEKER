@@ -6,12 +6,12 @@ import express from "express";
 import { mountBetaAccess } from "./beta-access";
 import { BETA_MESSAGES, betaDirection } from "./beta-messages";
 
-async function fixture(base = "/", maxRevokedSessions = 10_000) {
+async function fixture(base = "/", maxRevokedSessions = 10_000, lockoutMs = 600_000) {
   const app = express();
   let clock = Date.now();
   mountBetaAccess(app, {
     password: "local-test-password-only", base, secureCookies: true,
-    maxRevokedSessions, now: () => clock,
+    maxRevokedSessions, lockoutMs, now: () => clock,
   });
   app.get("/api/rooms", (_req, res) => res.json({ rooms: [] }));
   app.get("/assets/test.js", (_req, res) => res.send("game-bundle"));
@@ -34,6 +34,7 @@ async function fixture(base = "/", maxRevokedSessions = 10_000) {
       method: "POST", redirect: "manual", headers: { cookie },
     }),
     expire: () => { clock += 8 * 60 * 60 * 1000 + 1; },
+    advance: (ms: number) => { clock += ms; },
     close: () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())),
   };
 }
@@ -176,7 +177,7 @@ test("small beta catalog exactly matches the game's native language options", as
   assert.deepEqual(Object.fromEntries(options), Object.fromEntries(
     Object.entries(BETA_MESSAGES).map(([code, text]) => [code, text.nativeName])));
   for (const [code, text] of Object.entries(BETA_MESSAGES)) {
-    assert.equal(Object.keys(text).length, 10, code);
+    assert.equal(Object.keys(text).length, 11, code);
     assert.ok(Object.values(text).every(value => typeof value === "string" && value.trim().length > 0), code);
   }
 });
@@ -236,6 +237,8 @@ for (const language of Object.keys(BETA_MESSAGES) as (keyof typeof BETA_MESSAGES
       assert.match(blocked.headers.get("content-security-policy")!, /default-src 'none'/);
       const blockedHtml = await blocked.text();
       assert.ok(blockedHtml.includes(text.throttled));
+      assert.ok(blockedHtml.includes(text.waitTime.replace("{seconds}", "600")));
+      assert.doesNotMatch(blockedHtml, /wrong/);
       assert.ok(blockedHtml.includes(`name="lang" value="${language}"`));
       assert.doesNotMatch(blockedHtml, /<script/);
       assert.equal((await f.get("/assets/test.js", cookie)).status, 401);
@@ -297,5 +300,28 @@ test("repeated wrong passwords are throttled and missing/short passwords fail cl
     assert.equal(blocked.status, 429);
     assert.equal(blocked.headers.get("retry-after"), "600");
     assert.throws(() => mountBetaAccess(express(), { password: "", base: "/", secureCookies: true }), /12 characters/);
+  } finally { await f.close(); }
+});
+
+test("retry-after decreases with time and a correct password works after the lockout", async () => {
+  const f = await fixture("/", undefined, 4_000);
+  try {
+    for (let n = 0; n < 12; n++) assert.equal((await f.login("wrong-secret")).status, 401);
+    const firstBlocked = await f.login("wrong-secret");
+    assert.equal(firstBlocked.status, 429);
+    assert.equal(firstBlocked.headers.get("retry-after"), "4");
+    assert.match(await firstBlocked.text(), /4 seconds/);
+
+    f.advance(1_500);
+    const stillBlocked = await f.login("local-test-password-only");
+    assert.equal(stillBlocked.status, 429);
+    assert.equal(stillBlocked.headers.get("retry-after"), "3");
+    assert.match(await stillBlocked.text(), /3 seconds/);
+
+    f.advance(2_500);
+    const unlocked = await f.login("local-test-password-only");
+    assert.equal(unlocked.status, 303);
+    const cookie = unlocked.headers.get("set-cookie")!.split(";")[0];
+    assert.equal((await f.get("/api/rooms", cookie)).status, 200);
   } finally { await f.close(); }
 });

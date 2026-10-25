@@ -104,6 +104,8 @@ test.beforeAll(async () => {
       BASE_PATH: betaBasePath,
       BABELSEEKER_PREVIEW: "1",
       BABELSEEKER_BETA: "1",
+      BABELSEEKER_BETA_E2E_TEST: "1",
+      BABELSEEKER_BETA_LOCKOUT_MS: "3000",
       BABELSEEKER_BETA_PASSWORD: betaPassword,
       GEOBABELSEEKER_API_KEY: "isolated-mobile-test-key",
       BABELSEEKER_MEDIA_DIR: "/tmp/babelseeker-mobile-e2e-audio",
@@ -569,7 +571,7 @@ test("throttled beta response preserves the selected language and protects the g
       form: { password: "wrong-throttle-browser-test", lang: "fr" },
     });
     status = response.status();
-    if (status === 429) expect(response.headers()["retry-after"]).toBe("600");
+    if (status === 429) expect(response.headers()["retry-after"]).toMatch(/^[1-9]\d*$/);
   }
   expect(status).toBe(429);
   await page.locator("#password").fill("wrong-throttle-browser-test");
@@ -578,8 +580,25 @@ test("throttled beta response preserves the selected language and protects the g
     page.getByRole("button", { name: BETA_MESSAGES.fr.enter, exact: true }).click(),
   ]);
   expect(response[0].status()).toBe(429);
-  await expect(page.getByRole("alert")).toHaveText(BETA_MESSAGES.fr.throttled);
+  const retryAfter = Number(response[0].headers()["retry-after"]);
+  expect(retryAfter).toBeGreaterThan(0);
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText(BETA_MESSAGES.fr.throttled);
+  await expect(alert).toContainText(BETA_MESSAGES.fr.waitTime.replace("{seconds}", String(retryAfter)));
+  await expect(alert).not.toContainText("wrong-throttle-browser-test");
   await expect(page.getByRole("combobox")).toHaveValue("fr");
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
   expect((await page.request.get(`${appUrl}/api/rooms`)).status()).toBe(401);
+
+  // The isolated browser server uses a 3-second lockout; production remains 10 minutes.
+  await page.waitForTimeout(retryAfter * 1000 + 100);
+  await page.locator("#password").fill(betaPassword!);
+  const unlockedLogin = await Promise.all([
+    page.waitForResponse(response =>
+      response.url().endsWith("/beta/login") && response.request().method() === "POST"),
+    page.getByRole("button", { name: BETA_MESSAGES.fr.enter, exact: true }).click(),
+  ]);
+  expect(unlockedLogin[0].status()).toBe(303);
+  await expect(page.getByRole("combobox").first()).toBeVisible();
+  expect((await page.request.get(`${appUrl}/api/rooms`)).ok()).toBe(true);
 });

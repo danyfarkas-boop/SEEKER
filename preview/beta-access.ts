@@ -14,6 +14,7 @@ interface BetaOptions {
   password: string;
   base: string;
   secureCookies: boolean;
+  lockoutMs?: number;
   now?: () => number;
   maxRevokedSessions?: number;
 }
@@ -28,6 +29,7 @@ export function mountBetaAccess(app: Express, options: BetaOptions) {
   }
   let secret = randomBytes(32);
   const now = options.now ?? Date.now;
+  const lockoutMs = options.lockoutMs ?? 10 * 60 * 1000;
   const passwordDigest = createHash("sha256").update(options.password).digest();
   const attempts = new Map<string, { count: number; expires: number }>();
   const revokedSessions = new Map<string, number>();
@@ -79,7 +81,7 @@ export function mountBetaAccess(app: Express, options: BetaOptions) {
     return language;
   }
 
-  function loginPage(res: Response, language: BetaLanguage, status: 200 | 401 | 429 = 200) {
+  function loginPage(res: Response, language: BetaLanguage, status: 200 | 401 | 429 = 200, retryAfterSeconds = 0) {
     const text = BETA_MESSAGES[language];
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
@@ -108,7 +110,9 @@ ${betaZapiStyles}
 </span>
 <button class="beta-apply" type="submit">${escapeHtml(text.apply)}</button></form>
 <p class="beta-instructions">${escapeHtml(text.instructions)}</p>
-${status !== 200 ? `<p role="alert" class="error beta-error">${escapeHtml(status === 429 ? text.throttled : text.incorrect)}</p>` : ""}
+${status !== 200 ? `<p role="alert" class="error beta-error">${escapeHtml(status === 429
+      ? `${text.throttled} ${text.waitTime.replace("{seconds}", String(retryAfterSeconds))}`
+      : text.incorrect)}</p>` : ""}
 <form method="post" action="${escapeHtml(base)}beta/login">
 <input type="hidden" name="lang" value="${language}">
 <label class="beta-password-label" for="password">${escapeHtml(text.password)}</label>
@@ -130,13 +134,16 @@ ${betaZapiMarkup}
     const address = req.socket.remoteAddress || "unknown";
     const bucket = attempts.get(address);
     if ((bucket?.count ?? 0) >= 12 || (!bucket && attempts.size >= 1000)) {
-      res.setHeader("Retry-After", "600");
-      return loginPage(res, language, 429);
+      const retryAfterSeconds = bucket
+        ? Math.max(1, Math.ceil((bucket.expires - timestamp) / 1000))
+        : Math.ceil(lockoutMs / 1000);
+      res.setHeader("Retry-After", String(retryAfterSeconds));
+      return loginPage(res, language, 429, retryAfterSeconds);
     }
     const supplied = typeof req.body?.password === "string" ? req.body.password : "";
     const digest = createHash("sha256").update(supplied).digest();
     if (supplied.length > 256 || !timingSafeEqual(passwordDigest, digest)) {
-      attempts.set(address, { count: (bucket?.count ?? 0) + 1, expires: bucket?.expires ?? timestamp + 600_000 });
+      attempts.set(address, { count: (bucket?.count ?? 0) + 1, expires: bucket?.expires ?? timestamp + lockoutMs });
       return loginPage(res, language, 401);
     }
     attempts.delete(address);
