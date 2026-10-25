@@ -30,3 +30,17 @@ mtime_ms = 1792778160143
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/45bf85b6-fa02-4001-a53c-6bd13ea13d67/d2534b5f-9080-4f34-b42b-f3080729a4d1"
 storage_version_token = "1792778184656877"
 content_type = "video/mp4"
+
+[[outputs]]
+id = "rbkKywmMozyZ3Ua2mQcQn"
+uri = "file://generated-artifacts/BabelSeeker_Play_Beyond_Language_16x9_720p.mp4"
+type = "video"
+title = "BabelSeeker — varianta orizontală 16:9"
+description = "60 de secunde, 1280×720, cu aceleași scene, voce și muzică. Imaginea verticală este păstrată integral, cu laterale estompate."
+logical_id = "eab0e0fc-4a96-49bc-93ae-8f2fd7597198"
+content_hash = "sha256:86b43aa65888ec00b0fbf8e674003717f2f330b7cf43ce82458622418c6a8e79"
+size = 19038562
+mtime_ms = 1792923928247
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:3e1f8738-3d9f-4eb7-87dc-aca07f1eea02/eab0e0fc-4a96-49bc-93ae-8f2fd7597198/e2309eba-c41b-44b7-aa98-ad7e68beef3a"
+storage_version_token = "1792923941027770"
+content_type = "video/mp4"
