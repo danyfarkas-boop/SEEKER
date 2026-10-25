@@ -10,7 +10,8 @@ import { aiMessage } from "../src/locales/ai-messages";
 const spot = { cityCountry: "Paris, France", landmarkInfo: "Eiffel Tower", clue: "Iron landmark" };
 
 async function harness(
-  options: { status?: number; result?: unknown; maxCalls?: number; missingKey?: boolean } = {},
+  options: { status?: number; result?: unknown; maxCalls?: number; missingKey?: boolean;
+    roomContext?: Parameters<typeof mountGameAi>[1]["roomContext"] } = {},
 ) {
   const requests: Array<{ url: string; init?: RequestInit }> = [];
   const fakeFetch: typeof fetch = async (input, init) => {
@@ -27,6 +28,7 @@ async function harness(
     apiKey: options.missingKey ? undefined : "isolated-test-key",
     findSpot: (lat, lng) => lat === 48 && lng === 2 ? spot : undefined,
     fetch: fakeFetch, maxCalls: options.maxCalls,
+    roomContext: options.roomContext,
   });
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -42,6 +44,34 @@ async function harness(
     server.close(error => error ? reject(error) : resolve());
   }) };
 }
+
+test("room clues use authorized server context, never client coordinates; professor access is phase-gated", async () => {
+  let revealed = false;
+  const h = await harness({ result: { reply: "A safe clue", isOnTopic: true },
+    roomContext: (req, professor) => {
+      if (req.body.roomId !== "authorized-room" || (professor && !revealed)) return undefined;
+      return spot;
+    },
+  });
+  try {
+    const hint = await h.post("gemini/hint", {
+      roomId: "authorized-room", hiderLocation: { lat: 999, lng: 999 }, languageCode: "ro",
+    });
+    assert.equal(hint.status, 200);
+    assert.match(String(h.requests[0].init?.body), /Eiffel Tower/);
+    assert.doesNotMatch(String(h.requests[0].init?.body), /999/);
+    for (const route of ["hint", "chat", "professor-qa"]) {
+      assert.equal((await h.post(`gemini/${route}`, {
+        roomId: "forged-room", languageCode: "ro", userMessage: "Where?", question: "Where?",
+      })).status, 403);
+    }
+    const question = { roomId: "authorized-room", languageCode: "ro", question: "History?" };
+    assert.equal((await h.post("gemini/professor-qa", question)).status, 403);
+    assert.equal(h.requests.length, 1);
+    revealed = true;
+    assert.equal((await h.post("gemini/professor-qa", question)).status, 200);
+  } finally { await h.close(); }
+});
 
 test("uses only the dedicated key and server catalogue, not client place claims", async () => {
   const h = await harness();

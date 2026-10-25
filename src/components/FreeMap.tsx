@@ -125,7 +125,7 @@ export default function FreeMap() {
           html: `
             <div style="position:relative;display:flex;flex-direction:column;align-items:center;">
               <div style="background:#0F172A;color:#FFFFFF;font-family:monospace;font-size:11px;font-weight:700;padding:2px 6px;border-radius:6px;white-space:nowrap;margin-bottom:4px;box-shadow:0 2px 6px rgba(0,0,0,0.25);">
-                #${idx + 1}: ${Math.round(guess.distance).toLocaleString()} km
+                #${idx + 1}: ${Number.isFinite(guess.distance) ? `${Math.round(guess.distance).toLocaleString()} km` : '✓'}
               </div>
               <div style="width:22px;height:22px;border-radius:9999px;background:#EF4444;border:3px solid #FFFFFF;box-shadow:0 3px 8px rgba(239,68,68,0.5);"></div>
             </div>

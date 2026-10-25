@@ -482,7 +482,7 @@ export default function GameMap({
                   >
                     <span className="font-sans font-extrabold">
                       {isWinningPin ? '🏆 ' : ''}
-                      {ownerLabel}Pin #{idx + 1} ✓ · {Math.round(guess.distance).toLocaleString()} km
+                      {ownerLabel}Pin #{idx + 1} ✓{Number.isFinite(guess.distance) ? ` · ${Math.round(guess.distance).toLocaleString()} km` : ''}
                       {isWinningPin ? ` (+${pinPts.toLocaleString()} ${t.pointsUnit})` : ''}
                     </span>
                   </div>

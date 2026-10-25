@@ -19,6 +19,7 @@ import { isLocale, localizeText } from "./src/locales/text";
 import { mountGameAi, GAME_AI_MODEL } from "./preview/game-ai";
 import { mountBetaAccess } from "./preview/beta-access";
 import { PostgresBetaSessionStore } from "./preview/beta-session-store";
+import { roomCredentials, validRoomPoint } from "./preview/room-security";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PREVIEW_AUDIO_DIR = process.env.BABELSEEKER_MEDIA_DIR || path.resolve(__dirname, "../../generated-artifacts/babelseeker-preview-media/audio");
@@ -755,6 +756,14 @@ async function startServer() {
   app.use(express.json({ limit: "10mb" }));
   mountGameAi(app, {
     apiKey: process.env.GEOBABELSEEKER_API_KEY,
+    roomContext: (req, professor) => {
+      const roomId = String(req.body?.roomId || "").trim().toUpperCase();
+      const room = multiplayerRooms.get(roomId);
+      const member = roomMembers.read(req);
+      if (!room || member?.roomId !== roomId || !room.players[member.playerId] ||
+          (professor && room.status !== "finished") || !room.hiderLocation) return undefined;
+      return { cityCountry: room.hiderCityCountry, landmarkInfo: room.hiderLandmarkInfo, clue: room.hiderMessage };
+    },
     findSpot: (lat, lng) => {
       const spot = CATEGORIZED_WORLD_SPOTS.find(item =>
         Math.abs(item.lat - lat) < 0.0001 && Math.abs(item.lng - lng) < 0.0001);
@@ -1824,6 +1833,28 @@ Return ONLY JSON matching the schema.`;
   }
 
   const multiplayerRooms = new Map<string, ServerRoom>();
+  const roomMembers = roomCredentials(base);
+
+  // All mutations and detail reads use server-issued membership. Start/reset
+  // must be host-only: otherwise finishEarly would be an answer oracle.
+  app.use("/api/rooms", (req, res, next) => {
+    if (req.method === "GET" && req.path === "/") return next();
+    if (req.method === "POST" && (req.path === "/create" || req.path === "/join")) return next();
+    const roomId = String(req.method === "GET" ? req.path.slice(1) : req.body?.roomId || "").trim().toUpperCase();
+    const room = multiplayerRooms.get(roomId);
+    const member = roomMembers.read(req);
+    if (!room || !member || member.roomId !== roomId || !room.players[member.playerId]) {
+      return res.status(403).json({ error: "Room membership required" });
+    }
+    if (req.body?.playerId && req.body.playerId !== member.playerId) {
+      return res.status(403).json({ error: "Player identity mismatch" });
+    }
+    if ((req.path === "/start" || req.path === "/reset") && room.hostId !== member.playerId) {
+      return res.status(403).json({ error: "Only the host can control the round" });
+    }
+    if (req.method === "POST") req.body.playerId = member.playerId;
+    next();
+  });
 
   function getDistanceKmServer(lat1: number, lon1: number, lat2: number, lon2: number): number {
     const R = 6371;
@@ -1869,6 +1900,7 @@ Return ONLY JSON matching the schema.`;
   }
 
   function serializeRoom(room: ServerRoom) {
+    const revealed = room.status === "finished";
     return {
       roomId: room.roomId,
       roomName: room.roomName,
@@ -1881,11 +1913,19 @@ Return ONLY JSON matching the schema.`;
       teamChat: room.teamChat.slice(-40),
       status: room.status,
       hiderId: room.hiderId,
-      hiderLocation: room.hiderLocation,
-      hiderCityCountry: room.hiderCityCountry,
-      hiderLandmarkInfo: room.hiderLandmarkInfo,
+      hiderLocation: revealed ? room.hiderLocation : null,
+      hiderCityCountry: revealed ? room.hiderCityCountry : "",
+      hiderLandmarkInfo: revealed ? room.hiderLandmarkInfo : "",
       hiderMessage: room.hiderMessage,
-      players: room.players,
+      players: Object.fromEntries(Object.entries(room.players).map(([id, player]) => [id, {
+        ...player,
+        guesses: player.guesses.map(g => revealed ? g : { lat: g.lat, lng: g.lng }),
+        score: revealed && Number.isFinite(player.score) ? player.score : undefined,
+        points: revealed ? player.points : undefined,
+        totalPoints: revealed ? player.totalPoints : undefined,
+        winningPinNumber: revealed ? player.winningPinNumber : undefined,
+        finishedRound: player.guesses.length >= 3,
+      }])),
       round: room.round,
       zoneId: room.zoneId,
       categoryId: room.categoryId,
@@ -1949,7 +1989,7 @@ Return ONLY JSON matching the schema.`;
       teamBLogo,
     } = req.body || {};
 
-    if (!playerId) {
+    if (typeof playerId !== "string" || !/^player_[a-zA-Z0-9_-]{1,80}$/.test(playerId)) {
       return res.status(400).json({ error: "Missing playerId" });
     }
 
@@ -2035,6 +2075,7 @@ Return ONLY JSON matching the schema.`;
     };
 
     multiplayerRooms.set(roomId, room);
+    roomMembers.issue(req, res, roomId, playerId);
     res.json({ room: serializeRoom(room) });
   });
 
@@ -2053,8 +2094,18 @@ Return ONLY JSON matching the schema.`;
     if (!room) {
       return res.status(404).json({ error: "Camera nu există sau s-a închis." });
     }
+    if (typeof playerId !== "string" || !/^player_[a-zA-Z0-9_-]{1,80}$/.test(playerId)) {
+      return res.status(400).json({ error: "Invalid playerId" });
+    }
 
     const existingPlayer = room.players[playerId];
+    const member = roomMembers.read(req);
+    if (existingPlayer && (member?.roomId !== roomId || member.playerId !== playerId)) {
+      return res.status(403).json({ error: "This player belongs to another browser session" });
+    }
+    if (!existingPlayer && room.status !== "waiting") {
+      return res.status(409).json({ error: "Join before the next round starts" });
+    }
     if (!existingPlayer) {
       const seekers = Object.values(room.players).filter((p) => p.role === "seeker");
       if (!room.isDoorOpen) {
@@ -2096,6 +2147,7 @@ Return ONLY JSON matching the schema.`;
     }
 
     room.updatedAt = Date.now();
+    if (!existingPlayer) roomMembers.issue(req, res, roomId, playerId);
     res.json({ room: serializeRoom(room) });
   });
 
@@ -2187,6 +2239,12 @@ Return ONLY JSON matching the schema.`;
       return res.status(404).json({ error: "Room not found" });
     }
     const player = room.players[playerId];
+    if (draftPin !== null && (room.status !== "seeking" || player?.guesses.length >= 3)) {
+      return res.status(409).json({ error: "Pins are closed" });
+    }
+    if (draftPin !== null && !validRoomPoint(draftPin)) {
+      return res.status(400).json({ error: "Invalid coordinates" });
+    }
     if (player && player.role === "seeker") {
       player.draftPin =
         draftPin && typeof draftPin.lat === "number" && typeof draftPin.lng === "number"
@@ -2222,6 +2280,9 @@ Return ONLY JSON matching the schema.`;
     const cleanText = String(text || "").trim();
     if (!cleanText) {
       return res.status(400).json({ error: "Empty message" });
+    }
+    if (pingLocation !== null && !validRoomPoint(pingLocation)) {
+      return res.status(400).json({ error: "Invalid coordinates" });
     }
 
     // Gather all unique languages used by players in this room so each player reads in their native language
@@ -2265,7 +2326,7 @@ Return ONLY JSON matching the schema.`;
       room.teamChat = room.teamChat.slice(-50);
     }
 
-    if (msgObj.pingLocation && player.role === "seeker") {
+    if (msgObj.pingLocation && player.role === "seeker" && room.status === "seeking" && player.guesses.length < 3) {
       player.draftPin = msgObj.pingLocation;
     }
 
@@ -2282,6 +2343,9 @@ Return ONLY JSON matching the schema.`;
       return res.status(404).json({ error: "Room not found" });
     }
 
+    if (room.status !== "waiting") {
+      return res.status(409).json({ error: "Round already started" });
+    }
     // Reset all seeker guesses & draft pins for the new round
     Object.values(room.players).forEach((p) => {
       if (p.role === "seeker") {
@@ -2289,6 +2353,7 @@ Return ONLY JSON matching the schema.`;
         p.draftPin = null;
         p.score = Infinity;
         p.points = 0;
+        p.winningPinNumber = 1;
       }
     });
 
@@ -2992,8 +3057,8 @@ Return ONLY JSON matching the schema.`;
 
   // Record a player's pin guess inside the room so teammates & opponents see progress in real time
   app.post("/api/rooms/guess", (req, res) => {
-    const { roomId: rawRoomId, playerId, lat, lng, maxGuesses = 3 } = req.body || {};
-    const allowedMax = Math.max(1, Math.min(3, Number(maxGuesses) || 3));
+    const { roomId: rawRoomId, playerId, lat, lng, round } = req.body || {};
+    const allowedMax = 3;
     const roomId = String(rawRoomId || "").trim().toUpperCase();
     const room = multiplayerRooms.get(roomId);
     if (!room || !room.hiderLocation) {
@@ -3003,6 +3068,12 @@ Return ONLY JSON matching the schema.`;
     const player = room.players[playerId];
     if (!player || player.role !== "seeker") {
       return res.status(400).json({ error: "Player not a seeker in this room" });
+    }
+    if (!validRoomPoint({ lat, lng })) {
+      return res.status(400).json({ error: "Invalid coordinates" });
+    }
+    if (room.status !== "seeking" || round !== room.round || player.guesses.length >= allowedMax) {
+      return res.status(409).json({ error: "Guess not allowed in this round" });
     }
 
     if (player.guesses.length < allowedMax) {
@@ -3051,14 +3122,21 @@ Return ONLY JSON matching the schema.`;
       finishEarly,
       advanceDirect,
       languageCode = "ro",
+      round,
     } = req.body || {};
     const roomId = String(rawRoomId || "").trim().toUpperCase();
     const room = multiplayerRooms.get(roomId);
     if (!room) {
       return res.status(404).json({ error: "Room not found" });
     }
+    if (round !== room.round) {
+      return res.status(409).json({ error: "Round has changed" });
+    }
 
     if (finishEarly) {
+      if (room.status !== "seeking") {
+        return res.status(409).json({ error: "No active round" });
+      }
       Object.values(room.players).forEach((p) => {
         if (p.role === "seeker" && p.guesses.length > 0 && p.guesses.length < 3) {
           p.totalPoints = (p.totalPoints || 0) + (p.points || 0);
@@ -3069,6 +3147,9 @@ Return ONLY JSON matching the schema.`;
       return res.json({ room: serializeRoom(room) });
     }
 
+    if (room.status !== "finished") {
+      return res.status(409).json({ error: "Finish the current round first" });
+    }
     room.round += 1;
     Object.values(room.players).forEach((p) => {
       if (p.role === "seeker") {
@@ -3096,6 +3177,9 @@ Return ONLY JSON matching the schema.`;
 
     room.status = "waiting";
     room.hiderLocation = null;
+    room.hiderCityCountry = "";
+    room.hiderLandmarkInfo = "";
+    room.hiderMessage = "";
     room.updatedAt = Date.now();
     res.json({ room: serializeRoom(room) });
   });

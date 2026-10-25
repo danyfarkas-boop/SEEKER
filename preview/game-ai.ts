@@ -19,6 +19,7 @@ interface AiOptions {
   findSpot: (lat: number, lng: number) => CatalogContext | undefined;
   fetch?: typeof fetch;
   maxCalls?: number;
+  roomContext?: (req: Request, professor: boolean) => CatalogContext | undefined;
 }
 class AiFailure extends Error {
   constructor(public status: number, public code: string) { super(code); }
@@ -166,7 +167,10 @@ If there is no intelligible speech, return an empty transcript.`, {}, { data, mi
           return res.json({ ok: true, transcript: result.transcript, provider: "gemini" });
         }
 
-        const spot = context(body, route === "professor-qa");
+        const spot = body.roomId
+          ? options.roomContext?.(req, route === "professor-qa")
+          : context(body, route === "professor-qa");
+        if (body.roomId && !spot) throw new AiFailure(403, "ROOM_CONTEXT_UNAVAILABLE");
         const question = route === "hint" ? "Give one useful clue." :
           route === "professor-qa" ? body.question : body.userMessage;
         if (typeof question !== "string" || !question.trim() || question.length > 1500) {

@@ -810,7 +810,7 @@ export default function ZapiPostRoundModal() {
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm sm:text-base font-extrabold text-amber-300 flex items-center gap-2">
                   <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>★ {cityStr}</span>
+                  <span data-testid="round-location-reveal">★ {cityStr}</span>
                 </h3>
                 <button
                   type="button"

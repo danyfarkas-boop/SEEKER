@@ -58,10 +58,11 @@ export async function geminiHide(
 
 export async function geminiProvideHint(
   zoneId: string,
-  hiderLocation: { lat: number; lng: number },
-  previousGuesses: { lat: number; lng: number; distance: number; bearing: number }[],
+  hiderLocation: { lat: number; lng: number } | null,
+  previousGuesses: { lat: number; lng: number; distance?: number; bearing: number }[],
   languageCode = "ro",
-  languageName = "Romanian"
+  languageName = "Romanian",
+  roomId?: string,
 ): Promise<string> {
   try {
     const response = await fetch("/api/gemini/hint", {
@@ -69,6 +70,7 @@ export async function geminiProvideHint(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         zoneId,
+        roomId,
         hiderLocation,
         previousGuesses,
         languageCode,

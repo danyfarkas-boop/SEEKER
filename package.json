@@ -12,7 +12,7 @@
     "start": "node preview/launch-beta.mjs",
     "dev": "pnpm run build && pnpm start",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test preview/game-ai.test.ts preview/beta-access.test.ts preview/language-download.test.ts",
+    "test": "tsx --test preview/game-ai.test.ts preview/beta-access.test.ts preview/language-download.test.ts preview/multiplayer-privacy.test.ts",
     "test:e2e:mobile": "node preview/run-beta-e2e.mjs"
   },
   "dependencies": {

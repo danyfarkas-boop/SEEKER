@@ -558,8 +558,8 @@ export default function FreeGameMap() {
 
         const m = L.marker([guess.lat, guess.lng], { icon: guessIcon }).addTo(layer);
         const compactPinLabel = isSelf
-          ? `${isWinningPinForPlayer ? '🏆 ' : ''}#${idx + 1} · ${Math.round(guess.distance).toLocaleString()} km`
-          : `${ownerTag} #${idx + 1} · ${Math.round(guess.distance).toLocaleString()} km`;
+          ? `${isWinningPinForPlayer ? '🏆 ' : ''}#${idx + 1}${Number.isFinite(guess.distance) ? ` · ${Math.round(guess.distance).toLocaleString()} km` : ' ✓'}`
+          : `${ownerTag} #${idx + 1}${Number.isFinite(guess.distance) ? ` · ${Math.round(guess.distance).toLocaleString()} km` : ' ✓'}`;
         m.bindTooltip(`<strong>${compactPinLabel}</strong>`, {
           permanent: true,
           direction: tooltipDir,

@@ -44,3 +44,9 @@ For repeated in-round touch gestures, wait for the introductory hint to appear a
 **Why:** The map and pin button become visible before the delayed hint overlay appears. A longer gesture sequence can start successfully and then hit the overlay instead of the map, falsely suggesting zoom has become stuck.
 
 **How to apply:** Synchronize with the actual intro lifecycle, not just map visibility. Recompute touch coordinates from the current map bounds because the mobile layout can change during startup.
+
+Browser init scripts run before the preview installs its storage namespace wrapper.
+
+**Why:** Seeding an unprefixed player identity before bootstrap created a second seeker on navigation, filling a six-person test room after only three browsers.
+
+**How to apply:** When a browser test seeds storage before bootstrap, use native keys with the preview namespace. Alternatively read the app-generated identity after bootstrap instead of inventing a parallel one.

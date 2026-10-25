@@ -589,6 +589,92 @@ async function placeAndConfirmPin(page: Page) {
   await expect(page.getByText("#1✓", { exact: true })).toBeVisible();
 }
 
+test("six authenticated seekers can pin without the answer and see the common server reveal @subdirectory", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const contexts = await Promise.all(Array.from({ length: 6 }, () => browser.newContext({
+    viewport: { width: 1280, height: 900 },
+  })));
+  try {
+    const pages: Page[] = [];
+    const checks: Array<() => void> = [];
+    let roomId = "";
+    for (let i = 0; i < contexts.length; i++) {
+      const context = contexts[i];
+      const page = await context.newPage();
+      checks.push(monitorBrowserFailures(page));
+      await stubOptionalDependencies(page);
+      await page.goto(betaUrl());
+      await page.locator("#password").fill(betaPassword!);
+      await page.getByRole("button", { name: "Enter game", exact: true }).click();
+      await expect(page.getByRole("combobox").first()).toBeVisible();
+      const id = `player_browser${i}`;
+      await context.addInitScript((playerId) => {
+        sessionStorage.setItem("babelseeker-preview:geoseeker_player_id", playerId);
+        localStorage.setItem("babelseeker-preview:babel_seeker_lang", "ro");
+      }, id);
+      const response = await context.request.post(`${betaUrl()}api/rooms/${i === 0 ? "create" : "join"}`, {
+        data: { roomId, playerId: id, playerName: `Browser ${i}`, mode: "open_party", maxPlayers: 6 },
+      });
+      expect(response.ok(), `Player ${i} room membership: HTTP ${response.status()}`).toBe(true);
+      const snapshot = (await response.json()).room;
+      roomId = snapshot.roomId;
+      expect(snapshot.hiderLocation).toBeNull();
+      await page.goto(`${betaUrl()}?room=${roomId}&lang=ro`);
+      pages.push(page);
+    }
+    const started = await contexts[0].request.post(`${betaUrl()}api/rooms/start`, { data: { roomId } });
+    expect(started.ok()).toBe(true);
+    expect((await started.json()).room.hiderLocation).toBeNull();
+    await Promise.all(pages.map(page => expect(page.locator(".leaflet-container").first()).toBeVisible()));
+
+    // Exercise the real React pin handler, not a browser-mocked guess response.
+    const host = pages[0];
+    for (let pin = 1; pin <= 3; pin++) {
+      const place = host.getByRole("button", { name: /marcaj.*hartă/i }).first();
+      await expect(place).toBeVisible({ timeout: 20_000 });
+      await place.click();
+      const confirm = host.getByRole("button", { name: new RegExp(`Confirmă marcajul #${pin}`, "i") }).first();
+      await expect(confirm).toBeEnabled();
+      const pending = host.waitForResponse(r => r.url().endsWith("/api/rooms/guess") && r.request().method() === "POST");
+      await confirm.click();
+      const response = await pending;
+      expect(response.ok()).toBe(true);
+      const room = (await response.json()).room;
+      expect(room.status).toBe("seeking");
+      expect(room.hiderLocation).toBeNull();
+      expect(room.players.player_browser0.guesses).toHaveLength(pin);
+      expect(room.players.player_browser0.guesses.at(-1).distance).toBeUndefined();
+    }
+    await expect(host.getByRole("button", { name: "Runda Următoare", exact: true })).toHaveCount(0);
+    for (let i = 1; i < contexts.length; i++) {
+      for (let pin = 0; pin < 3; pin++) {
+        const response = await contexts[i].request.post(`${betaUrl()}api/rooms/guess`, {
+          data: { roomId, round: 1, lat: i * 5, lng: pin * 5 },
+        });
+        expect(response.ok()).toBe(true);
+      }
+    }
+    const revealed = (await (await contexts[0].request.get(`${betaUrl()}api/rooms/${roomId}`)).json()).room;
+    expect(revealed.status).toBe("finished");
+    expect(revealed.hiderLocation).not.toBeNull();
+    await expect(host.getByTestId("round-location-reveal")).toBeVisible({ timeout: 15_000 });
+    // The JSX locale layer may normalize catalogue place labels, so compare
+    // the rendered reveal across seekers rather than a raw server spelling.
+    const locationLabel = await host.getByTestId("round-location-reveal").innerText();
+    await Promise.all(pages.map(async page => {
+      await expect(page.getByRole("button", { name: "Runda Următoare", exact: true }).first()).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId("round-location-reveal")).toHaveText(locationLabel);
+    }));
+    const wallet = await host.evaluate(() => localStorage.getItem("babel_seeker_score_wallet"));
+    await host.reload();
+    await expect(host.getByRole("button", { name: "Runda Următoare", exact: true }).first()).toBeVisible();
+    expect(await host.evaluate(() => localStorage.getItem("babel_seeker_score_wallet"))).toBe(wallet);
+    for (const check of checks) check();
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
+
 async function stubOptionalDependencies(page: Page, audioDurationSeconds = 2) {
   // Keep the UI flow independent of live map-tile availability.
   await page.route("**/*", async (route) => {

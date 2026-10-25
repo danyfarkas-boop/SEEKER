@@ -306,7 +306,7 @@ export function calculateRoundPoints(distanceKm: number): number {
 }
 
 export function getWinningPinSummary(
-  guesses: { lat: number; lng: number; distance: number }[] | undefined | null
+  guesses: { lat: number; lng: number; distance?: number }[] | undefined | null
 ): {
   winningPinNumber: number;
   winningPinIndex: number;
@@ -315,10 +315,10 @@ export function getWinningPinSummary(
   points: number;
   breakdown: PinBreakdownItem[];
 } {
-  if (!guesses || guesses.length === 0) {
+  if (!guesses || guesses.length === 0 || guesses.some(g => !Number.isFinite(g.distance))) {
     return {
       winningPinNumber: 1,
-      winningPinIndex: 0,
+      winningPinIndex: -1,
       bestDistanceKm: null,
       winningPoints: 0,
       points: 0,
@@ -565,7 +565,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [isUnlocked, isBabelMember]
   );
 
-  const maxGuessesPerRound = currentLevelSpec.forceSinglePin
+  const maxGuessesPerRound = gameState?.roomId && gameState.roomId !== 'local_game' ? 3 : currentLevelSpec.forceSinglePin
     ? 1
     : isUnlocked
     ? 3
@@ -816,12 +816,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
         // Detect transition from waiting -> seeking (when host or teammate starts round)
         if (
-          prevRoomStatusRef.current === 'waiting' &&
-          remote.status === 'seeking' &&
-          remote.hiderLocation
+          (prevRoomStatusRef.current === 'waiting' || remote.round !== prevRoomRoundRef.current) &&
+          remote.status === 'seeking'
         ) {
           prevRoomStatusRef.current = 'seeking';
+          prevRoomRoundRef.current = remote.round;
           setSelectedLocation(null);
+          setLastGuessResult(null);
           setLastRoundPoints(null);
           setHiderCityCountry(remote.hiderCityCountry || '');
           setHiderLandmarkInfo(remote.hiderLandmarkInfo || '');
@@ -857,8 +858,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
           prevRoomRoundRef.current = remote.round;
         }
 
-        if (remote.hiderCityCountry) setHiderCityCountry(remote.hiderCityCountry);
-        if (remote.hiderLandmarkInfo) setHiderLandmarkInfo(remote.hiderLandmarkInfo);
+        setHiderCityCountry(remote.hiderCityCountry || '');
+        setHiderLandmarkInfo(remote.hiderLandmarkInfo || '');
 
         setGameState((prev) => {
           if (!prev || prev.roomId !== remote.roomId) return prev;
@@ -1225,6 +1226,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setGeminiMessages([]);
     setSelectedLocation(null);
     setLastRoundPoints(null);
+    setLastGuessResult(null);
     setHiderCityCountry('');
     setHiderLandmarkInfo('');
     isSubmittingGuessRef.current = false;
@@ -1508,6 +1510,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const startGame = async () => {
     if (!gameState) return;
     if (gameState.status !== 'waiting') return;
+    if (gameState.roomId !== 'local_game' && gameState.hostId !== playerId) return;
 
     const activeCode = languageCodeRef.current;
     const activeLang = getLanguageByCode(activeCode);
@@ -1569,9 +1572,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
           }
           return;
         }
+        setRoomError(data.error || 'Round could not start');
       } catch {
-        // Fallback to local start if needed
+        setRoomError('Round could not start');
       }
+      setGameState(gameState);
+      return;
     }
 
     // Solo / Local mode: run geminiHide in parallel with the 1.95s Comet Dive into the Map
@@ -1732,6 +1738,33 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (!gameState || !playerId) return;
     if (gameState.status !== 'seeking') return;
     if (gameState.players[playerId]?.role === 'hider') return;
+    if (gameState.roomId !== 'local_game') {
+      if (isSubmittingGuessRef.current || gameState.players[playerId]?.finishedRound) return;
+      isSubmittingGuessRef.current = true;
+      const roomId = gameState.roomId;
+      const round = gameState.round;
+      fetch('/api/rooms/guess', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId, playerId, round, lat: location.lat, lng: location.lng }),
+      }).then(async res => {
+        const data = await res.json();
+        if (!res.ok || !data.room) throw new Error(data.error || 'Guess failed');
+        setGameState(prev => prev?.roomId === roomId && prev.round === round ? data.room : prev);
+        setSelectedLocation(null);
+        setRoundTimeRemaining(getMasteryLevelSpec(masteryStateRef.current.currentLevel).secondsPerPin);
+        if (data.room.status === 'seeking' && !data.room.players[playerId]?.finishedRound) {
+          const hint = await geminiProvideHint(
+            gameState.zoneId, null, [], languageCodeRef.current,
+            getLanguageByCode(languageCodeRef.current).englishName, roomId,
+          );
+          if (hint) setGeminiMessages(prev => [...prev, {
+            id: `${Date.now()}_hint`, text: hint, type: 'hint', sender: 'zapi',
+          }]);
+        }
+      }).catch(error => setRoomError(error.message))
+        .finally(() => { isSubmittingGuessRef.current = false; });
+      return;
+    }
     if (!gameState.hiderLocation) return;
 
     const player = gameState.players[playerId];
@@ -1794,28 +1827,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
     // Reset progressive timer for the next pin if round continues
     if (!isPlayerFinished) {
       setRoundTimeRemaining(activeSpec.secondsPerPin);
-    }
-
-    // Sync pin guess to multiplayer room server if in a shared room
-    if (gameState.roomId && gameState.roomId !== 'local_game') {
-      fetch('/api/rooms/guess', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          roomId: gameState.roomId,
-          playerId,
-          lat: location.lat,
-          lng: location.lng,
-          maxGuesses: isExactZeroKmHit ? attemptNumber : allowedMaxPins,
-        }),
-      })
-        .then((r) => r.json())
-        .then((data) => {
-          if (data.room) {
-            setGameState(data.room);
-          }
-        })
-        .catch(() => {});
     }
 
     const activeCode = languageCodeRef.current;
@@ -2058,6 +2069,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const endRoundEarly = () => {
     if (!gameState || gameState.status === 'finished') return;
+    if (gameState.roomId !== 'local_game') {
+      if (gameState.hostId !== playerId) return;
+      fetch('/api/rooms/reset', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId: gameState.roomId, round: gameState.round, finishEarly: true }),
+      }).then(async res => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Round could not finish');
+        if (data.room) setGameState(data.room);
+      }).catch(error => setRoomError(error.message));
+      return;
+    }
     stopGeminiSpeech();
     setZapiSpotlight(null);
 
@@ -2109,23 +2132,64 @@ export function GameProvider({ children }: { children: ReactNode }) {
       speakGeminiText(spokenReveal, activeLang.code, activeLang.bcp47);
     }
 
-    if (gameState?.roomId && gameState.roomId !== 'local_game') {
-      fetch('/api/rooms/reset', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomId: gameState.roomId, finishEarly: true }),
-      })
-        .then((r) => r.json())
-        .then((data) => {
-          if (data.room) setGameState(data.room);
-        })
-        .catch(() => {});
-    }
     setGameState((prev) => (prev ? { ...prev, status: 'finished' } : null));
     setPostRoundStep('explanation');
     setIsPostRoundProfessorOpen(true);
     setMobileTab('map');
   };
+
+  const appliedSharedResultRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!gameState || gameState.roomId === 'local_game' ||
+        gameState.status !== 'finished' || !gameState.hiderLocation || !playerId) return;
+    const key = `${gameState.roomId}:${gameState.round}`;
+    if (appliedSharedResultRef.current === key) return;
+    const player = gameState.players[playerId];
+    if (!player || player.role !== 'seeker') return;
+    appliedSharedResultRef.current = key;
+    const points = player.points || 0;
+    const summary = getWinningPinSummary(player.guesses);
+    setLastRoundPoints(points);
+    setLastWinningPinNumber(player.winningPinNumber || 1);
+    setHiderCityCountry(gameState.hiderCityCountry || '');
+    setHiderLandmarkInfo(gameState.hiderLandmarkInfo || '');
+    const last = player.guesses.at(-1);
+    if (last && Number.isFinite(last.distance)) {
+      setLastGuessResult({
+        distance: last.distance, location: { lat: last.lat, lng: last.lng },
+        bearing: getBearing(last.lat, last.lng, gameState.hiderLocation.lat, gameState.hiderLocation.lng),
+      });
+    }
+    // Polling/rejoining a revealed round must not credit the wallet twice.
+    const creditKey = `${key}:${playerId}`;
+    let credited: string[] = [];
+    try {
+      const stored = JSON.parse(localStorage.getItem('babel_seeker_shared_results') || '[]');
+      if (Array.isArray(stored)) credited = stored.filter(item => typeof item === 'string');
+    } catch { /* The in-memory guard still prevents duplicate polling credits. */ }
+    if (!credited.includes(creditKey)) {
+      const evaluation = evaluateRoundMasteryTransition(masteryStateRef.current, {
+        roundNumber: gameState.round, categoryId: gameState.categoryId || 'historical',
+        ...gameState.hiderLocation, distanceKm: summary.bestDistanceKm,
+        rawPointsEarned: points, guessesCount: player.guesses.length,
+      });
+      setMasteryState(evaluation.nextState);
+      saveScoreToBabelTravelMemory(points, player.score ?? Infinity);
+      recordDiscoveredDestination({
+        roundNumber: gameState.round, cityCountry: gameState.hiderCityCountry || '',
+        landmarkInfo: gameState.hiderLandmarkInfo || '', ...gameState.hiderLocation,
+        distanceKm: summary.bestDistanceKm, pointsEarned: points,
+        categoryId: gameState.categoryId || 'historical',
+      });
+      try {
+        localStorage.setItem('babel_seeker_shared_results', JSON.stringify([...credited, creditKey].slice(-200)));
+      } catch { /* Storage may be unavailable; this mounted view is still guarded. */ }
+    }
+    setZapiSpotlight(null);
+    setPostRoundStep('explanation');
+    setIsPostRoundProfessorOpen(true);
+    setMobileTab('map');
+  }, [gameState, playerId]);
 
   // Progressive Pin Countdown Timer (60s -> 50s -> 40s -> 30s -> 20s -> 10s -> 5s at Super Apprentice)
   // When timer hits 00:00: automatically confirms selectedLocation if placed, or ends round with 0 pts and opens Zapi's story!
@@ -2141,6 +2205,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (gameState?.status !== 'seeking') return;
+    // Shared rounds end on the server, not on one browser's personal timer.
+    if (gameState.roomId !== 'local_game') return;
     if (zapiSpotlight?.active) return;
 
     const timer = window.setInterval(() => {
@@ -2171,6 +2237,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // WITHOUT returning to the category menu and WITHOUT repeating ZAPI's intro!
   const advanceToNextRoundDirectly = async () => {
     if (!gameState) return;
+    if (gameState.roomId !== 'local_game' && gameState.hostId !== playerId) return;
     const activeCode = languageCodeRef.current;
     const activeLang = getLanguageByCode(activeCode);
 
@@ -2229,6 +2296,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               roomId: gameState.roomId,
+              round: gameState.round,
               advanceDirect: true,
               languageCode: activeLang.code,
             }),
@@ -2257,9 +2325,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
           }
           return;
         }
+        setRoomError(data.error || 'Next round could not start');
       } catch {
-        // Fallback to local progression
+        setRoomError('Next round could not start');
       }
+      setGameState(gameState);
+      return;
     }
 
     const [result] = await Promise.all([
@@ -2300,6 +2371,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // Instead, ZAPI goes straight to Category 1 ("1. Toate Categoriile...")!
   const changeCategoryFromGame = async () => {
     if (!gameState) return;
+    if (gameState.roomId !== 'local_game' && gameState.hostId !== playerId) return;
     stopGeminiSpeech();
     setIsTenRoundMilestoneOpen(false);
     setIsTravelListModalOpen(false);
@@ -2325,6 +2397,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             roomId: gameState.roomId,
+            round: gameState.round,
             advanceDirect: false,
           }),
         });

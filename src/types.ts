@@ -30,9 +30,10 @@ export interface Player {
   name: string;
   role: 'hider' | 'seeker' | 'spectator';
   team?: 'A' | 'B' | null;
-  guesses: { lat: number; lng: number; distance: number }[];
+  guesses: { lat: number; lng: number; distance?: number }[];
+  finishedRound?: boolean;
   draftPin?: { lat: number; lng: number } | null;
-  score: number;
+  score?: number;
   points?: number;
   totalPoints?: number;
   winningPinNumber?: number;

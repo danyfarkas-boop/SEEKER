@@ -5,3 +5,4 @@
 - [Video framing](video-framing.md) — landscape promos must fill native 16:9 frames; no portrait footage with blurred side panels.
 - [Product audience](product-audience.md) — all-age game with Gen Z-led promotion; cheerful 3D ZAPI searches in real Earth cities.
 - [Retryable locale downloads](retryable-locale-downloads.md) — failed browser module imports can stay cached; use fresh same-origin requests for catalogs that need in-session retry.
+- [Multiplayer secrecy](multiplayer-secrecy.md) — precise feedback can reveal the target too; early finishers must wait for the common reveal.

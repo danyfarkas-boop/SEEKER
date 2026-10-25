@@ -584,8 +584,7 @@ export default function GameSidebar({
     t.categories?.[activeCategory.id]?.label || activeCategory.labelRo;
 
   const showStreetView =
-    gameState?.hiderLocation &&
-    (gameState.status === 'seeking' || gameState.status === 'finished');
+    gameState && (gameState.status === 'seeking' || gameState.status === 'finished');
 
   const isInMultiplayerRoom =
     Boolean(gameState?.roomId) && gameState?.roomId !== 'local_game';
@@ -1540,7 +1539,7 @@ export default function GameSidebar({
         )}
 
         {/* Active Gameplay / Finished Card: ONLY Visual Clue (Street View), Pin Attempts #1/#2/#3, and Final Location Info (Photo 4) */}
-        {showStreetView && gameState.hiderLocation && (
+        {showStreetView && (
           <div
             className={`p-4 rounded-2xl border space-y-3 transition-colors ${
               isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200/80'
@@ -1557,7 +1556,7 @@ export default function GameSidebar({
                 <span>{mapMode === 'google' ? t.visualClueStreetView : t.visualCluePhotoSat}</span>
               </h3>
               <div className="flex items-center gap-1.5">
-                {gameState.status === 'seeking' && (
+                {gameState.status === 'seeking' && !isInMultiplayerRoom && (
                   <span
                     className={`text-xs font-mono font-black tabular-nums px-2.5 py-1 rounded-lg border flex items-center gap-1 ${
                       roundTimeRemaining <= 10
@@ -1706,7 +1705,7 @@ export default function GameSidebar({
                     const pinNum = idx + 1;
                     const isBestPin =
                       guesses.length >= 2 &&
-                      winningPin?.winningPinNumber === pinNum;
+                      Number.isFinite(g.distance) && winningPin?.winningPinNumber === pinNum;
                     const dotColor =
                       idx === 0
                         ? 'text-emerald-400'
@@ -1728,7 +1727,7 @@ export default function GameSidebar({
                           {isBestPin ? `🏆 Pin #${pinNum}` : `Pin #${pinNum}`}
                         </span>
                         <span className="text-xs font-extrabold whitespace-nowrap">
-                          {Math.round(g.distance).toLocaleString()} km
+                          {Number.isFinite(g.distance) ? `${Math.round(g.distance).toLocaleString()} km` : '✓'}
                         </span>
                       </div>
                     );
@@ -1739,7 +1738,9 @@ export default function GameSidebar({
 
             {/* Street View + Satellite Dual Visual Clue */}
             <div className="h-72 sm:h-80 w-full relative rounded-xl overflow-hidden">
-              {mapMode === 'google' ? (
+              {!gameState.hiderLocation ? (
+                <div className="h-full flex items-center justify-center p-6 text-center">{gameState.hiderMessage}</div>
+              ) : mapMode === 'google' ? (
                 <StreetView location={gameState.hiderLocation} />
               ) : (
                 <FreeLocationClue location={gameState.hiderLocation} />
@@ -2058,6 +2059,7 @@ export default function GameSidebar({
             <button
               type="button"
               onClick={endRoundEarly}
+              disabled={isInMultiplayerRoom && gameState.hostId !== playerId}
               className={`min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 isDarkMode
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
