@@ -412,6 +412,89 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 740, height: 360 }
   });
 }
 
+test("authenticated narrow-screen pinch stays usable at both map zoom limits", async ({ page }) => {
+  const assertNoBrowserFailures = monitorBrowserFailures(page);
+  const map = await startAuthenticatedRound(page, { width: 320, height: 568 });
+  // The introductory hint covers the map while ZAPI is hiding.
+  const intro = page.getByRole("heading", { name: "ZAPI se ascunde! Ascultă indiciul:", exact: true });
+  await expect(intro).toBeVisible({ timeout: 20_000 });
+  await expect(intro).toBeHidden({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: /marcaj.*hartă/i })).toBeVisible({ timeout: 20_000 });
+  const minZoom = Number(await map.getAttribute("data-map-min-zoom"));
+  const maxZoom = Number(await map.getAttribute("data-map-max-zoom"));
+  expect(Number.isFinite(minZoom)).toBe(true);
+  expect(Number.isFinite(maxZoom)).toBe(true);
+  expect(minZoom).toBe(2);
+  expect(maxZoom).toBe(19);
+  const readZoom = async () => {
+    const value = await map.getAttribute("data-map-zoom");
+    expect(value).not.toBeNull();
+    const zoom = Number(value);
+    expect(Number.isFinite(zoom)).toBe(true);
+    expect(zoom).toBeGreaterThanOrEqual(minZoom);
+    expect(zoom).toBeLessThanOrEqual(maxZoom);
+    return zoom;
+  };
+  const cdp = await page.context().newCDPSession(page);
+
+  // A fourfold change in finger distance moves two zoom levels. Keep both
+  // fingers inside even the narrow map, and let Leaflet process each move.
+  async function pinch(direction: "in" | "out") {
+    const before = await readZoom();
+    const bounds = (await map.boundingBox())!;
+    const x = Math.round(bounds.x + bounds.width / 2);
+    const y = Math.round(bounds.y + bounds.height / 2);
+    const start = direction === "in" ? 16 : 64;
+    const end = direction === "in" ? 64 : 16;
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: x - start, y }, { x: x + start, y }],
+    });
+    for (const distance of [(start + end) / 2, end]) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: x - distance, y }, { x: x + distance, y }],
+      });
+      await page.evaluate(() => new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ));
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    // At a clamped limit the exposed zoom may already equal the target, so
+    // polling alone could start the next gesture before the snap animation ends.
+    await page.waitForTimeout(350);
+    const expected = Math.max(minZoom, Math.min(maxZoom, before + (direction === "in" ? 2 : -2)));
+    await expect.poll(readZoom).toBe(expected);
+  }
+
+  try {
+    const maxGestures = Math.ceil((maxZoom - minZoom) / 2) + 1;
+    // First leave the minimum if the round started at world zoom, so reaching
+    // both limits is exercised through repeated gestures, not initial state.
+    await pinch("in");
+    await pinch("in");
+    for (let i = 0; i < maxGestures && await readZoom() > minZoom; i++) await pinch("out");
+    expect(await readZoom()).toBe(minZoom);
+    // Continue past each boundary more than once; neither repeated clamping nor
+    // lifting both fingers should leave the next, reversed gesture stuck.
+    await pinch("out");
+    await pinch("out");
+    await pinch("in");
+    expect(await readZoom()).toBeGreaterThan(minZoom);
+
+    for (let i = 0; i < maxGestures && await readZoom() < maxZoom; i++) await pinch("in");
+    expect(await readZoom()).toBe(maxZoom);
+    await pinch("in");
+    await pinch("in");
+    await pinch("out");
+    expect(await readZoom()).toBeLessThan(maxZoom);
+    await expect(map.locator(".custom-pin-selected")).toHaveCount(0);
+    assertNoBrowserFailures();
+  } finally {
+    await cdp.detach();
+  }
+});
+
 test("beta round keeps an unconfirmed pin after rotating from portrait to landscape", async ({ page }) => {
   const assertNoBrowserFailures = monitorBrowserFailures(page);
   const map = await startAuthenticatedRound(page, { width: 390, height: 844 });

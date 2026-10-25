@@ -38,3 +38,9 @@ Use subpixel tolerance rather than exact object equality when comparing real-tim
 **Why:** Chromium reported a 0.03 CSS-pixel difference for a stationary wand point across frames, causing a false animation failure.
 
 **How to apply:** Keep phase/contact assertions strict, but allow less than half a CSS pixel of geometric rounding in stationary-bound comparisons.
+
+For repeated in-round touch gestures, wait for the introductory hint to appear and disappear before interacting with the map.
+
+**Why:** The map and pin button become visible before the delayed hint overlay appears. A longer gesture sequence can start successfully and then hit the overlay instead of the map, falsely suggesting zoom has become stuck.
+
+**How to apply:** Synchronize with the actual intro lifecycle, not just map visibility. Recompute touch coordinates from the current map bounds because the mobile layout can change during startup.

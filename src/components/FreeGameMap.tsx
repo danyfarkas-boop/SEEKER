@@ -207,6 +207,8 @@ export default function FreeGameMap() {
     });
 
     map.getContainer().setAttribute('data-map-zoom', String(map.getZoom()));
+    map.getContainer().setAttribute('data-map-min-zoom', String(map.getMinZoom()));
+    map.getContainer().setAttribute('data-map-max-zoom', String(map.getMaxZoom()));
     map.on('zoomend', () => {
       map.getContainer().setAttribute('data-map-zoom', String(map.getZoom()));
     });
