@@ -359,6 +359,49 @@ async function navigateMapWithMobileControls(
   await expect.poll(() => mapPane.getAttribute("style")).not.toBe(paneBefore);
 }
 
+for (const viewport of [{ width: 390, height: 844 }, { width: 740, height: 360 }]) {
+  test(`authenticated players can drag and pinch the map at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    const assertNoBrowserFailures = monitorBrowserFailures(page);
+    const map = await startAuthenticatedRound(page, viewport);
+    const mapBounds = (await map.boundingBox())!;
+    const x = Math.round(mapBounds.x + mapBounds.width / 2);
+    const y = Math.round(mapBounds.y + mapBounds.height / 2);
+    const mapPane = map.locator(".leaflet-map-pane");
+    const paneBeforeDrag = await mapPane.getAttribute("style");
+    const cdp = await page.context().newCDPSession(page);
+
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + 42, y: y - 28 }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    await expect.poll(() => mapPane.getAttribute("style")).not.toBe(paneBeforeDrag);
+    await expect(map.locator(".custom-pin-selected")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Confirmă marcajul #1/i })).toHaveCount(0);
+
+    const zoomBeforePinch = Number(await map.getAttribute("data-map-zoom"));
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: x - 32, y }, { x: x + 32, y }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x - 68, y }, { x: x + 68, y }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    await expect.poll(async () => Number(await map.getAttribute("data-map-zoom"))).toBeGreaterThan(zoomBeforePinch);
+    await expect(map.locator(".custom-pin-selected")).toHaveCount(0);
+    await cdp.detach();
+    assertNoBrowserFailures();
+  });
+}
+
 test("beta round keeps an unconfirmed pin after rotating from portrait to landscape", async ({ page }) => {
   const assertNoBrowserFailures = monitorBrowserFailures(page);
   const map = await startAuthenticatedRound(page, { width: 390, height: 844 });

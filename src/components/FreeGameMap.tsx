@@ -202,6 +202,8 @@ export default function FreeGameMap() {
       maxZoom: 19,
       worldCopyJump: true,
       zoomControl: true,
+      dragging: true,
+      touchZoom: true,
     });
 
     map.getContainer().setAttribute('data-map-zoom', String(map.getZoom()));
