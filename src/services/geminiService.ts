@@ -136,7 +136,83 @@ let sharedAudio: HTMLAudioElement | null = null;
 let activeSpeakRequestId = 0;
 let playingSpeakRequestId = 0;
 let endedSpeakRequestId = 0;
+let deviceSpeakRequestId = 0;
+let activeDeviceUtterance: SpeechSynthesisUtterance | null = null;
+let cancelPendingDeviceVoice: (() => void) | null = null;
 const preloadedIntroCache = new Map<string, string>();
+
+function cancelDeviceVoice() {
+  cancelPendingDeviceVoice?.();
+  cancelPendingDeviceVoice = null;
+  deviceSpeakRequestId = 0;
+  activeDeviceUtterance = null;
+  if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+}
+
+// Original recordings always take precedence. Device speech covers text which
+// has no imported recording, without a paid API or substituting another language.
+function speakWithDeviceVoice(text: string, languageCode: string, bcp47: string, requestId: number) {
+  if (requestId !== activeSpeakRequestId) return;
+  endedSpeakRequestId = 0;
+  if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+    endedSpeakRequestId = requestId;
+    setPlaybackStatus('unavailable');
+    return;
+  }
+  const engine = window.speechSynthesis;
+  let started = false;
+  const speak = () => {
+    if (started) return;
+    started = true;
+    cancelPendingDeviceVoice?.();
+    cancelPendingDeviceVoice = null;
+    if (requestId !== activeSpeakRequestId) return;
+    const voices = engine.getVoices();
+    const matching = voices.filter(voice => voice.lang.toLowerCase().split(/[-_]/)[0] === languageCode.toLowerCase());
+    if (voices.length > 0 && matching.length === 0) {
+      endedSpeakRequestId = requestId;
+      setPlaybackStatus('unavailable');
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(text);
+    activeDeviceUtterance = utterance;
+    utterance.lang = bcp47;
+    utterance.voice = matching.find(voice => voice.localService) || matching[0] || null;
+    utterance.rate = 1;
+    utterance.onstart = () => {
+      if (requestId !== activeSpeakRequestId) return;
+      deviceSpeakRequestId = requestId;
+      setPlaybackStatus('device-playing');
+    };
+    utterance.onend = () => {
+      if (requestId !== activeSpeakRequestId) return;
+      deviceSpeakRequestId = 0;
+      activeDeviceUtterance = null;
+      endedSpeakRequestId = requestId;
+      setPlaybackStatus('idle');
+    };
+    utterance.onerror = event => {
+      if (requestId !== activeSpeakRequestId) return;
+      deviceSpeakRequestId = 0;
+      activeDeviceUtterance = null;
+      endedSpeakRequestId = requestId;
+      const blocked = event.error === 'not-allowed';
+      setPlaybackStatus(blocked ? 'blocked' : 'unavailable',
+        blocked ? () => speakWithDeviceVoice(text, languageCode, bcp47, requestId) : null);
+    };
+    setPlaybackStatus('loading');
+    engine.speak(utterance);
+  };
+  if (engine.getVoices().length) speak();
+  else {
+    const timer = window.setTimeout(speak, 1200);
+    engine.addEventListener('voiceschanged', speak);
+    cancelPendingDeviceVoice = () => {
+      window.clearTimeout(timer);
+      engine.removeEventListener('voiceschanged', speak);
+    };
+  }
+}
 
 function getOrCreateSharedAudio(): HTMLAudioElement | null {
   if (typeof window === "undefined") return null;
@@ -156,6 +232,9 @@ export function getSharedAudioElement(): HTMLAudioElement | null {
  * the CURRENT speech request (after onplaying/timeupdate fires).
  */
 export function isCurrentAudioActivelyPlaying(): boolean {
+  if (deviceSpeakRequestId > 0 && deviceSpeakRequestId === activeSpeakRequestId) {
+    return !window.speechSynthesis.paused;
+  }
   if (!sharedAudio) return false;
   return (
     playingSpeakRequestId === activeSpeakRequestId &&
@@ -348,6 +427,7 @@ export async function speakGeminiText(
   if (!cleanText) return;
 
   const requestId = ++activeSpeakRequestId;
+  cancelDeviceVoice();
   playingSpeakRequestId = 0;
   endedSpeakRequestId = 0;
 
@@ -376,18 +456,29 @@ export async function speakGeminiText(
     endedSpeakRequestId = requestId;
     setPlaybackStatus('idle');
   };
-  audio.onerror = () => {
+  let fallbackStarted = false;
+  const deviceFallback = () => {
     if (requestId !== activeSpeakRequestId) return;
-    endedSpeakRequestId = requestId;
-    setPlaybackStatus('unavailable');
+    if (fallbackStarted) return;
+    fallbackStarted = true;
+    audio.onerror = null;
+    audio.onplaying = null;
+    audio.ontimeupdate = null;
+    audio.onended = null;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    speakWithDeviceVoice(cleanText, languageCode, _bcp47, requestId);
   };
+  audio.onerror = deviceFallback;
   audio.src = `/api/tts-stream?v=fairy6&lang=${encodeURIComponent(languageCode)}&text=${encodeURIComponent(cleanText)}`;
   audio.currentTime = 0;
-  playWithStatus(audio, () => requestId === activeSpeakRequestId);
+  playWithStatus(audio, () => requestId === activeSpeakRequestId, deviceFallback);
 }
 
 export function stopGeminiSpeech(): void {
   activeSpeakRequestId++;
+  cancelDeviceVoice();
   playingSpeakRequestId = 0;
   endedSpeakRequestId = 0;
   setPlaybackStatus('idle');

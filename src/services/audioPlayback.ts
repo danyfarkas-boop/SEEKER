@@ -1,4 +1,4 @@
-export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'blocked' | 'unavailable';
+export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'device-playing' | 'blocked' | 'unavailable';
 
 let status: PlaybackStatus = 'idle';
 let retry: (() => void) | null = null;
@@ -21,7 +21,7 @@ export function retryPlayback() {
   retry?.();
 }
 
-export function playWithStatus(audio: HTMLAudioElement, isCurrent: () => boolean) {
+export function playWithStatus(audio: HTMLAudioElement, isCurrent: () => boolean, onUnavailable?: () => void) {
   if (!isCurrent() || document.hidden) return;
   setPlaybackStatus('loading');
   void audio.play().then(() => {
@@ -29,6 +29,10 @@ export function playWithStatus(audio: HTMLAudioElement, isCurrent: () => boolean
   }).catch((error: unknown) => {
     if (!isCurrent()) return;
     const blocked = error instanceof Error && error.name === 'NotAllowedError';
+    if (!blocked && onUnavailable) {
+      onUnavailable();
+      return;
+    }
     setPlaybackStatus(blocked ? 'blocked' : 'unavailable',
       blocked ? () => playWithStatus(audio, isCurrent) : null);
   });

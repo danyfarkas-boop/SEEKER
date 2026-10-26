@@ -11,6 +11,10 @@
 
 ## Publishing and playtesting
 
+- User scope for tester beta: all gameplay categories, zones, controls and three pins are free; do not add account/subscription locks. Keep beta-password protection and abuse limits.
+- User wants the map to use the available play area, with translucent essential commands and secondary photos/settings on demand, not a permanent split-screen dashboard. Show Next Round only after the round is finished.
+- Use the original imported ZAPI artwork, without replacement character generation or animated facial modifications. Keep ZAPI absent from the password gate and visible inside the game.
+
 - Post-merge setup applies `preview/beta-session-schema.sql` to the beta project's development database through `scripts/apply-beta-dev-schema.mjs`. Replit Publish applies the development schema to its production database; do not run schema mutations in production startup/build. Startup only seeds the singleton session-state row if absent, without resetting existing epochs.
 - Beta cookies use the shared `SESSION_SECRET`, and logout revocations are stored in PostgreSQL so every instance enforces them. Game rooms are still process-local, so multiplayer remains limited to one Node process until room state is shared.
 - Configure the required Secrets for publishing too. The launcher refuses to run without them.

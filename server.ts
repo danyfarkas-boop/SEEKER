@@ -1220,20 +1220,17 @@ async function startServer() {
       koreMemoryCache.set(cacheKey, entry);
       return entry;
     }
-    if (fs.existsSync(diskWavPath) && fs.statSync(diskWavPath).size > 1000) {
-      const buf = fs.readFileSync(diskWavPath);
-      const entry = { buffer: buf, mimeType: "audio/wav" };
-      koreMemoryCache.set(cacheKey, entry);
-      return entry;
-    }
-    if (
-      fs.existsSync(legacyDiskWavPath) &&
-      fs.statSync(legacyDiskWavPath).size > 1000
-    ) {
-      const buf = fs.readFileSync(legacyDiskWavPath);
-      const entry = { buffer: buf, mimeType: "audio/wav" };
-      koreMemoryCache.set(cacheKey, entry);
-      return entry;
+    // The imported original Zephyr recordings predate the V2 filename/key.
+    // Match the exact spoken text; never play an unrelated recording or language.
+    const originalZephyrHash = crypto.createHash("sha1")
+      .update(`ZephyrFairy:${languageCode}:${cleanText}`).digest("hex");
+    const originalZephyrPath = path.join(KORE_CACHE_DIR, `zephyr_${languageCode}_${originalZephyrHash}.wav`);
+    for (const recordingPath of [diskWavPath, originalZephyrPath, legacyDiskWavPath]) {
+      if (fs.existsSync(recordingPath) && fs.statSync(recordingPath).size > 1000) {
+        const entry = { buffer: fs.readFileSync(recordingPath), mimeType: "audio/wav" };
+        koreMemoryCache.set(cacheKey, entry);
+        return entry;
+      }
     }
 
     throw new Error("PREVIEW_AUDIO_NOT_RECORDED: dynamic voice is not connected");

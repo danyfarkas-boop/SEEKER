@@ -5,6 +5,9 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   base: process.env.BASE_PATH || "/",
+  define: {
+    "import.meta.env.VITE_BETA_FULL_ACCESS": JSON.stringify("true"),
+  },
   plugins: [react({ jsxImportSource: "@/locales" }), tailwindcss()],
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "src") },

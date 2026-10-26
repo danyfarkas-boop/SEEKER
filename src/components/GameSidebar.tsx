@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import PreviewLanguageNotice from './PreviewLanguageNotice';
+import { BETA_FULL_ACCESS } from '../config/beta';
 import {
   useGame,
   getWinningPinSummary,
@@ -824,7 +825,9 @@ export default function GameSidebar({
           >
             {/* Mode Banner: Free Demo vs BABEL.TRAVEL Member vs Administrator */}
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border bg-slate-900/90 border-slate-800 text-xs">
-              {isAdmin ? (
+              {BETA_FULL_ACCESS ? (
+                <span className="font-bold text-emerald-300">Beta gratuită · Toate categoriile și zonele · 3 pinuri</span>
+              ) : isAdmin ? (
                 <div className="flex items-center gap-1.5 text-emerald-400 font-extrabold">
                   <Shield className="w-4 h-4 shrink-0" />
                   <span>MOD ADMINISTRATOR (Fără Limite · 3 Pinuri)</span>
@@ -842,7 +845,7 @@ export default function GameSidebar({
                   <span>VARIANTA DEMO FREE (2 Categorii · 1 Pin)</span>
                 </div>
               )}
-              <button
+              {!BETA_FULL_ACCESS && <button
                 type="button"
                 onClick={() => onResetKey?.()}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer shrink-0 ${
@@ -856,7 +859,7 @@ export default function GameSidebar({
                   : isUnlocked
                   ? '👤 Cont BABEL.TRAVEL'
                   : '🔑 Logare BABEL.TRAVEL'}
-              </button>
+              </button>}
             </div>
 
             {/* Quick Button to Open Multiplayer Rooms & Teams in Menu */}
@@ -1059,6 +1062,8 @@ export default function GameSidebar({
 
                         <button
                           type="button"
+                          data-testid={`category-${cat.id}`}
+                          aria-pressed={isSelected}
                           onClick={() =>
                             handleSelectCategoryCard(cat.id, labelText, descText)
                           }
@@ -1441,7 +1446,7 @@ export default function GameSidebar({
               </div>
 
               {/* Extra Administrator Control: Change Map Position (Harta Sus vs Harta Jos) */}
-              {isAdmin && (
+              {(isAdmin || BETA_FULL_ACCESS) && (
                 <div className="space-y-1 pt-1 border-t border-slate-800">
                   <span className="text-[11px] font-bold text-emerald-400 block">
                     3. Poziție Hărți (Doar Administrator):

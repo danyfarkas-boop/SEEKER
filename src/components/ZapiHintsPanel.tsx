@@ -150,8 +150,8 @@ export default function ZapiHintsPanel() {
   return (
     <div
       dir={currentLanguage.dir || 'ltr'}
-      className={`absolute bottom-3 sm:bottom-5 left-3 right-3 sm:right-auto sm:left-5 ${
-        isHintsOpen ? 'sm:w-96' : 'sm:w-auto'
+      className={`absolute bottom-20 left-3 right-auto ${
+        isHintsOpen ? 'w-[calc(100vw-24px)] sm:w-96' : 'w-auto max-w-[calc(100vw-24px)]'
       } backdrop-blur-md rounded-2xl shadow-xl border z-[450] flex flex-col overflow-hidden pointer-events-auto transition-all ${
         isDarkMode
           ? 'bg-slate-900/95 border-slate-700'
@@ -178,7 +178,7 @@ export default function ZapiHintsPanel() {
 
         <div className="flex items-center gap-1.5 shrink-0">
           {/* Quick Language Selector for Voice & Text */}
-          <div className="relative flex items-center">
+          <div className={`relative flex items-center ${isHintsOpen ? 'flex' : 'hidden sm:flex'}`}>
             <Languages className="w-3.5 h-3.5 text-blue-400 absolute left-2 pointer-events-none" />
             <select
               value={languageCode}
@@ -201,7 +201,7 @@ export default function ZapiHintsPanel() {
           <button
             type="button"
             onClick={toggleVoice}
-            className={`px-2 py-1 rounded-lg text-xs flex items-center gap-1 transition-colors ${
+            className={`min-h-10 min-w-10 px-2 py-1 rounded-lg text-xs flex items-center justify-center gap-1 transition-colors ${
               isVoiceEnabled
                 ? 'bg-blue-600 text-white'
                 : 'bg-slate-800 text-slate-400'
@@ -213,7 +213,7 @@ export default function ZapiHintsPanel() {
             ) : (
               <VolumeX className="w-3.5 h-3.5" />
             )}
-            <span className="text-[11px] font-medium">{t.voiceLabel}</span>
+            <span className="hidden sm:inline text-[11px] font-medium">{t.voiceLabel}</span>
           </button>
 
           <button

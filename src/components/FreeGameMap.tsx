@@ -13,7 +13,7 @@ import { ZONES } from '../constants';
 import { motion, AnimatePresence } from 'motion/react';
 import CompassFeedback from './CompassFeedback';
 import ZapiHintsPanel from './ZapiHintsPanel';
-import { ZapiCometMapDive, ZapiFairyAvatar } from './ZapiFairyMascot';
+import { ZapiFairyAvatar } from './ZapiFairyMascot';
 import { Player } from '../types';
 
 // Pin colors strictly by attempt index for YOUR pins:
@@ -59,6 +59,7 @@ export default function FreeGameMap() {
     selectedLocation,
     setSelectedLocation,
     setMapCenter,
+    placePinAtMapCenter,
     confirmSelectedLocation,
     resetGame,
     lastGuessResult,
@@ -87,11 +88,9 @@ export default function FreeGameMap() {
   // Two-step end-of-round camera choreography:
   // 'zoom_zapi' (first 5.5s: close-up zoom on ZAPI's exact spot) -> 'zoom_out_pins' (zoom out to show lines & distances to #1, #2, #3 + other teams)
   const [revealStage, setRevealStage] = useState<'zoom_zapi' | 'zoom_out_pins'>('zoom_zapi');
-  const [showPostSpotlightComet, setShowPostSpotlightComet] = useState(false);
   const [showLandmarkDetailsOnMap, setShowLandmarkDetailsOnMap] = useState(false);
   const [isCompassCompact, setIsCompassCompact] = useState(false);
   const compassTimerRef = useRef<number | null>(null);
-  const lastCometRoundRef = useRef<number | null>(null);
 
   // Poza 5: Show full Compass for the first 3 seconds of Pin #2 / #3, then shrink, make translucent, and move next to + / -!
   useEffect(() => {
@@ -127,27 +126,6 @@ export default function FreeGameMap() {
     }, 3000);
   }, []);
 
-  // Trigger a single 2.2s Comet Dive into the map strictly ONCE per round when ZAPI hides!
-  useEffect(() => {
-    if (gameState?.status === 'waiting') {
-      lastCometRoundRef.current = null;
-      setShowPostSpotlightComet(false);
-      return;
-    }
-    const activeRound = gameState?.round ?? 1;
-    if (
-      gameState?.status === 'seeking' &&
-      (gameState?.players[playerId || '']?.guesses?.length || 0) === 0 &&
-      !zapiSpotlight?.active &&
-      lastCometRoundRef.current !== activeRound
-    ) {
-      lastCometRoundRef.current = activeRound;
-      setShowPostSpotlightComet(true);
-      const timer = window.setTimeout(() => setShowPostSpotlightComet(false), 2250);
-      return () => clearTimeout(timer);
-    }
-    return undefined;
-  }, [gameState?.status, gameState?.round, zapiSpotlight?.active, playerId]);
 
   const currentZone = gameState?.zoneId ? ZONES[gameState.zoneId as keyof typeof ZONES] : ZONES.global;
   const currentPlayer = gameState?.players[playerId || ''];
@@ -643,18 +621,54 @@ export default function FreeGameMap() {
   const winnerTagLabel =
     languageCode === 'ro' ? 'CÂȘTIGĂTOR' : 'WINNER';
 
-  const isCometDivingOnMap =
-    gameState?.status === 'hiding' || showPostSpotlightComet;
 
   return (
     <div className={`relative w-full h-full overflow-hidden ${isDarkMode ? 'bg-slate-950' : 'bg-slate-100'}`}>
       <div ref={mapContainerRef} className="w-full h-full z-0" />
 
-      {/* ZAPI Comet Flight Into the Map when hiding! */}
-      <ZapiCometMapDive
-        active={isCometDivingOnMap}
-        labelText={t.hidingTitle}
-      />
+      {/* Small, persistent ZAPI presence: visible in play without taking the map center. */}
+      {gameState?.status !== 'finished' && (
+        <div className="absolute top-3 right-3 md:top-14 z-[430] pointer-events-none opacity-90">
+          <ZapiFairyAvatar size="sm" mode="wand-touch" />
+        </div>
+      )}
+
+      {/* Map-first play controls float over the map; photos and the full control
+          workspace remain available from the header on demand. */}
+      {gameState?.status === 'seeking' && mobileTab !== 'controls' && canInteract && (
+        <div data-testid="map-pin-actions" className="absolute bottom-3 left-1/2 -translate-x-1/2 z-[610] w-[min(94%,28rem)] flex items-center justify-center gap-2 pointer-events-auto">
+          <button
+            type="button"
+            onClick={placePinAtMapCenter}
+            className="min-h-12 flex-1 min-w-0 rounded-2xl border border-white/40 bg-slate-950/65 px-2 text-xs sm:text-sm font-bold text-white shadow-xl backdrop-blur-md active:scale-[0.98]"
+          >
+            <Crosshair className="mr-2 inline h-4 w-4" />
+            {t.placePinCenterBtn}
+          </button>
+          <button
+            type="button"
+            disabled={!selectedLocation}
+            onClick={confirmSelectedLocation}
+            className={`min-h-12 flex-1 min-w-0 rounded-2xl border border-white/40 px-2 text-xs sm:text-sm font-extrabold text-white shadow-xl backdrop-blur-md disabled:cursor-not-allowed disabled:opacity-50 ${pendingStyle.btnClass}`}
+          >
+            <Navigation className="mr-2 inline h-4 w-4" />
+            {t.confirmPinBtn} #{currentGuessesCount + 1}
+          </button>
+        </div>
+      )}
+
+      {/* Settings and secondary actions are reachable without reserving a sidebar. */}
+      <button
+        type="button"
+        onClick={() => {
+          window.dispatchEvent(new Event('babel-open-game-menu'));
+        }}
+        className="absolute right-3 top-3 z-[620] hidden min-h-11 items-center gap-2 rounded-xl border border-white/50 bg-slate-950/75 px-3 text-xs font-bold text-white shadow-lg backdrop-blur-md md:flex"
+        aria-label={languageCode === 'ro' ? 'Deschide meniul' : 'Open menu'}
+      >
+        <Info className="h-4 w-4" />
+        {languageCode === 'ro' ? 'Meniu' : 'Menu'}
+      </button>
 
       {/* Center Crosshair on Mobile when seeking so 'Pune Pinul' drops right at center */}
       {canInteract && !selectedLocation && (
@@ -807,7 +821,7 @@ export default function FreeGameMap() {
               <button
                 type="button"
                 onClick={resetGame}
-                className="hidden md:flex px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold rounded-lg items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                className="flex px-3 py-2 min-h-10 bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold rounded-lg items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>{t.nextRound}</span>
@@ -875,20 +889,18 @@ export default function FreeGameMap() {
       <ZapiHintsPanel />
 
       {/* Confirm Guess Action Button (Desktop/Laptop) */}
-      {selectedLocation && canInteract && (
-        <div className="hidden md:flex absolute bottom-6 right-6 z-[600] justify-end">
-          <button
-            type="button"
-            onClick={confirmSelectedLocation}
-            className={`min-h-[52px] ${pendingStyle.btnClass} text-white font-extrabold py-3.5 px-7 rounded-2xl shadow-2xl border-2 border-white/40 transition-transform active:scale-[0.98] flex items-center justify-center gap-2.5 whitespace-nowrap cursor-pointer animate-pulse`}
-          >
-            <Navigation className="w-5 h-5" />
-            <span>
-              {t.confirmGuess} #{currentGuessesCount + 1}
-            </span>
-          </button>
-        </div>
-      )}
+        {selectedLocation && canInteract && mobileTab === 'controls' && (
+          <div className="hidden md:flex absolute bottom-6 right-6 z-[600] justify-end">
+            <button
+              type="button"
+              onClick={confirmSelectedLocation}
+              className={`min-h-[52px] ${pendingStyle.btnClass} text-white font-extrabold py-3.5 px-7 rounded-2xl shadow-2xl border-2 border-white/40 transition-transform active:scale-[0.98] flex items-center justify-center gap-2.5 whitespace-nowrap cursor-pointer animate-pulse`}
+            >
+              <Navigation className="w-5 h-5" />
+              <span>{t.confirmGuess} #{currentGuessesCount + 1}</span>
+            </button>
+          </div>
+        )}
     </div>
   );
 }

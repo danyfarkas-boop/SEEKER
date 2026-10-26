@@ -4,6 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import originalZapiImage from '../assets/images/zapi_storybook_fairy_1792622730957.jpg';
 
 export interface ZapiTourSegment {
   id:
@@ -226,6 +227,22 @@ interface ZapiFairyAvatarProps {
   className?: string;
 }
 
+export function ZapiFairyAvatar({
+  size = 'md',
+  className = '',
+}: ZapiFairyAvatarProps) {
+  const dimensions = size === 'sm' ? 'w-20 h-24' : size === 'lg' ? 'w-32 h-36' : 'w-24 h-28';
+  return (
+    <img
+      src={originalZapiImage}
+      alt="ZAPI"
+      data-zapi-original="true"
+      draggable={false}
+      className={`shrink-0 object-contain select-none pointer-events-none ${dimensions} ${className}`}
+    />
+  );
+}
+
 let hasWinkedOnceAtSessionStart = false;
 
 /**
@@ -235,7 +252,7 @@ let hasWinkedOnceAtSessionStart = false;
  * 1. Articulated, iridescent crystal-blue, emerald & gold filigree fairy wings hinged directly at her shoulders.
  * 2. Real-time synchronized lip-sync mouth animation (5 vowel/consonant visemes) whenever she speaks.
  */
-export function ZapiFairyAvatar({
+function LegacyAnimatedZapiFairyAvatar({
   size = 'md',
   mode = 'glide-wink',
   isSpeaking,

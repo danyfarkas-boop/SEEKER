@@ -17,6 +17,7 @@ import {
 // context instance and make the renderer use the default Romanian language.
 import { TextLocaleContext } from '@/locales/jsx-runtime';
 import { loadLocale } from '../locales/text';
+import { BETA_FULL_ACCESS } from '../config/beta';
 import { GameState, Reaction, Player, RoomMode, RoomSummary } from '../types';
 import {
   geminiHide,
@@ -538,7 +539,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // - Tier 3 (Abonament PRO £5/lună Google Play / Web) & Tier 4 (Owner Admin): All 8 categories, all 4 zones, 3 Pins (#1, #2, #3), customizable mobile buttons & joystick
   const isBabelMember = Boolean(babelUser);
   const isProSubscriber = isAdmin || babelUser?.tier === 'pro_5gbp';
-  const isUnlocked = isProSubscriber;
+  const isUnlocked = BETA_FULL_ACCESS || isProSubscriber;
 
   const isBabelMemberRef = useRef<boolean>(isBabelMember);
   const isUnlockedRef = useRef<boolean>(isUnlocked);
@@ -565,7 +566,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [isUnlocked, isBabelMember]
   );
 
-  const maxGuessesPerRound = gameState?.roomId && gameState.roomId !== 'local_game' ? 3 : currentLevelSpec.forceSinglePin
+  const maxGuessesPerRound = BETA_FULL_ACCESS || (gameState?.roomId && gameState.roomId !== 'local_game') ? 3 : currentLevelSpec.forceSinglePin
     ? 1
     : isUnlocked
     ? 3
@@ -692,7 +693,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setIsAdmin(false);
     isAdminRef.current = false;
     setBabelUser(null);
-    isUnlockedRef.current = false;
+    isUnlockedRef.current = BETA_FULL_ACCESS;
     setSwapMapPositionState(false);
     setMobileControlsPositionState('middle');
     setMobileJoystickSideState('left');
@@ -1771,7 +1772,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (!player) return;
 
     const activeSpec = getMasteryLevelSpec(masteryStateRef.current.currentLevel);
-    const allowedMaxPins = activeSpec.forceSinglePin
+    const allowedMaxPins = BETA_FULL_ACCESS ? 3 : activeSpec.forceSinglePin
       ? 1
       : isUnlockedRef.current
       ? 3

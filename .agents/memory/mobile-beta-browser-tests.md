@@ -43,7 +43,7 @@ For repeated in-round touch gestures, wait for the introductory hint to appear a
 
 **Why:** The map and pin button become visible before the delayed hint overlay appears. A longer gesture sequence can start successfully and then hit the overlay instead of the map, falsely suggesting zoom has become stuck.
 
-**How to apply:** Synchronize with the actual intro lifecycle, not just map visibility. Recompute touch coordinates from the current map bounds because the mobile layout can change during startup.
+**How to apply:** Synchronize with the actual intro lifecycle, not just map visibility. Wait before opening conditional control panels too: round startup can reset the active panel and unmount its joystick mid-test. Recompute touch coordinates from the current map bounds because the mobile layout can change during startup.
 
 Browser init scripts run before the preview installs its storage namespace wrapper.
 

@@ -2,7 +2,6 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
 */
-import { aiMessage } from './locales/ai-messages';
 
 /**
  * @license
@@ -10,6 +9,7 @@ import { aiMessage } from './locales/ai-messages';
  */
 
 import React, { lazy, Suspense, useState, useEffect, useCallback } from 'react';
+import { aiMessage } from './locales/ai-messages';
 import {
   GameProvider,
   useGame,
@@ -1013,7 +1013,6 @@ function ResponsiveWorkspace({
     selectedLocation,
     placePinAtMapCenter,
     confirmSelectedLocation,
-    resetGame,
     lastGuessResult,
     isDarkMode,
     t,
@@ -1033,6 +1032,17 @@ function ResponsiveWorkspace({
   const [hasOpenedBabelModal, setHasOpenedBabelModal] = useState(false);
   const [hasOpenedItineraryModal, setHasOpenedItineraryModal] = useState(false);
   const [hasOpenedPostRoundModal, setHasOpenedPostRoundModal] = useState(false);
+  const [isGameMenuOpen, setIsGameMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileTab('map');
+  }, [setMobileTab]);
+
+  useEffect(() => {
+    const openMenu = () => setIsGameMenuOpen(true);
+    window.addEventListener('babel-open-game-menu', openMenu);
+    return () => window.removeEventListener('babel-open-game-menu', openMenu);
+  }, []);
 
   useEffect(() => {
     if (isBabelModalOpen) setHasOpenedBabelModal(true);
@@ -1066,7 +1076,9 @@ function ResponsiveWorkspace({
 
   // On mobile, when the game is in 'seeking' or 'finished' and the user isn't explicitly in the menu drawer,
   // show the 50/50 Split-Screen
-  const showMobileSplitGame = isGameRoundActive && mobileTab !== 'controls';
+  // Keep the map as the default play surface. The existing photo/control
+  // workspace remains available from the compact header when requested.
+  const showMobileSplitGame = isGameRoundActive && mobileTab === 'controls';
 
   const latestZapiHint = [...geminiMessages]
     .reverse()
@@ -1151,6 +1163,7 @@ function ResponsiveWorkspace({
                   : 'bg-slate-100 border-slate-200 text-slate-700'
               }`}
               title={t.menuTab}
+              data-testid="map-workspace-toggle"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
             </button>
@@ -1159,7 +1172,10 @@ function ResponsiveWorkspace({
           {/* Single Clean Button for Menu (Settings, Rooms/Teams, Social Share, Account) */}
           <button
             type="button"
-            onClick={() => openMenuTab('settings')}
+            onClick={() => {
+              if (isGameRoundActive) setIsGameMenuOpen(true);
+              else openMenuTab('settings');
+            }}
             className={`min-h-[32px] px-3 py-1 text-xs font-bold border rounded-xl flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               isDarkMode
                 ? 'bg-slate-800 border-slate-700 text-slate-200 hover:text-white'
@@ -1177,7 +1193,7 @@ function ResponsiveWorkspace({
       <aside
         className={`hidden md:flex flex-col md:w-[340px] lg:w-[390px] xl:w-[420px] h-full flex-shrink-0 z-20 border-r overflow-hidden transition-colors ${
           isDarkMode ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'
-        }`}
+        } ${isGameRoundActive ? 'md:hidden' : ''}`}
       >
         <Suspense fallback={null}>
           <GameSidebar onResetKey={onOpenKeyModal} mapMode={mapMode} />
@@ -1401,8 +1417,8 @@ function ResponsiveWorkspace({
                       </span>
                     </button>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-3 gap-1">
+                ) : gameState?.status === 'finished' ? (
+                  <div className="grid grid-cols-2 gap-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -1429,16 +1445,8 @@ function ResponsiveWorkspace({
                       <span className="truncate">Insigne 3D</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={resetGame}
-                      className="min-h-[40px] py-1 px-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-[10px] flex items-center justify-center gap-1 shadow-lg cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{t.nextRound}</span>
-                    </button>
                   </div>
-                )}
+                ) : null}
               </div>
 
               {/* Interactive Joystick to navigate the top map */}
@@ -1448,7 +1456,7 @@ function ResponsiveWorkspace({
         )}
 
         {/* Mobile Pre-Game / Menu Drawer Overlay (< 768px when waiting/hiding or when user taps menu button) */}
-        {!showMobileSplitGame && (
+        {!isGameRoundActive && (
           <div
             className={`md:hidden absolute inset-0 z-20 overflow-hidden flex flex-col ${
               isDarkMode ? 'bg-slate-950' : 'bg-white'
@@ -1460,13 +1468,33 @@ function ResponsiveWorkspace({
           </div>
         )}
       </main>
+      {isGameRoundActive && isGameMenuOpen && (
+        <div className="fixed inset-0 z-[900] bg-slate-950/75 backdrop-blur-sm">
+          <div className="absolute inset-0 md:inset-y-4 md:left-1/2 md:w-[min(94vw,70rem)] md:-translate-x-1/2 overflow-hidden rounded-none md:rounded-3xl border border-slate-700 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setIsGameMenuOpen(false)}
+              className="absolute right-3 top-3 z-[910] flex h-11 w-11 items-center justify-center rounded-xl border border-slate-600 bg-slate-950/90 text-white shadow-lg"
+              aria-label="Close menu"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <Suspense fallback={null}>
+              <GameSidebar onResetKey={onOpenKeyModal} mapMode={mapMode} />
+            </Suspense>
+            <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[905] border-t border-amber-300/20 bg-slate-950/95 px-4 py-2 text-center text-[10px] leading-snug text-amber-100">
+              <GameAiNotice />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 function GameAiNotice() {
   const { currentLanguage } = useGame();
-  return <>{aiMessage(currentLanguage.code, "notice")}</>;
+  return <>{aiMessage(currentLanguage.code, 'notice')}</>;
 }
 
 export default function App() {
@@ -1550,9 +1578,6 @@ export default function App() {
     <AppErrorBoundary>
       <GameProvider>
         <div className="flex h-dvh flex-col overflow-hidden">
-        <div className="flex min-h-[44px] shrink-0 w-full items-center justify-center border-b border-amber-300/30 bg-slate-950 px-3 text-center text-[10px] leading-snug text-amber-100 sm:text-[11px]">
-          <GameAiNotice />
-        </div>
         <Suspense fallback={null}>
           <AudioPlaybackNotice />
         </Suspense>

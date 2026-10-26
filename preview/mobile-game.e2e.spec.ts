@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { BETA_MESSAGES, betaDirection, type BetaLanguage } from "./beta-messages";
@@ -108,7 +109,7 @@ test.beforeAll(async () => {
       BABELSEEKER_BETA_LOCKOUT_MS: "3000",
       BABELSEEKER_BETA_PASSWORD: betaPassword,
       GEOBABELSEEKER_API_KEY: "isolated-mobile-test-key",
-      BABELSEEKER_MEDIA_DIR: "/tmp/babelseeker-mobile-e2e-audio",
+      BABELSEEKER_MEDIA_DIR: path.resolve("media/audio"),
     },
   });
   await waitForApp();
@@ -320,11 +321,62 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
   });
 }
 
+test("beta is fully unlocked and original ZAPI loads while the map fills the play area", async ({ page }) => {
+  await stubOptionalDependencies(page);
+  await page.goto(betaUrl());
+  await page.locator("#password").fill(betaPassword!);
+  await page.getByRole("button", { name: "Enter game", exact: true }).click();
+  await page.getByRole("combobox").first().selectOption("ro");
+  await page.getByRole("button", { name: "Intră în Joc", exact: true }).click();
+  await expect(page.getByText("Beta gratuită · Toate categoriile și zonele · 3 pinuri").filter({ visible: true })).toBeVisible();
+  const categories = page.locator('[data-testid^="category-"]:visible');
+  expect(await categories.count()).toBe(8);
+  for (let index = 0; index < 8; index++) {
+    const category = categories.nth(index);
+    expect(await category.innerText()).not.toContain("🔒");
+    await category.click();
+    await expect(category).toHaveAttribute("aria-pressed", "true");
+  }
+  const original = page.locator('img[data-zapi-original="true"]:visible').first();
+  await expect.poll(() => original.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1024);
+  const originalBytes = await page.request.get(new URL(await original.getAttribute("src") || "", appUrl).toString());
+  expect(originalBytes.headers()["content-type"]).toContain("image/jpeg");
+  await page.getByTestId("game-start-button").filter({ visible: true }).click();
+  const intro = page.getByRole("heading", { name: "ZAPI se ascunde! Ascultă indiciul:", exact: true });
+  await expect(intro).toBeVisible({ timeout: 20_000 });
+  await expect(intro).toBeHidden({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Runda Următoare", exact: true })).toHaveCount(0);
+  const map = page.locator(".leaflet-container:visible").first();
+  for (const viewport of [{ width: 390, height: 844 }, { width: 740, height: 360 }, { width: 1280, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    await expect(map).toBeVisible();
+    const bounds = (await map.boundingBox())!;
+    expect(bounds.width).toBeGreaterThan(viewport.width * 0.9);
+    expect(bounds.height).toBeGreaterThan(viewport.height * 0.8);
+    await expect(page.locator('img[data-zapi-original="true"]:visible').first()).toBeInViewport();
+    await expect(page.getByTestId("map-pin-actions")).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    await page.screenshot({ path: `generated-artifacts/beta-map-${viewport.width}x${viewport.height}.jpg` });
+  }
+  await page.getByRole("button", { name: "Deschide meniul", exact: true }).click();
+  const closeMenu = page.getByRole("button", { name: "Close menu", exact: true });
+  await expect(closeMenu).toBeVisible();
+  await closeMenu.click();
+  await expect(closeMenu).toHaveCount(0);
+  await expect(page.getByTestId("map-pin-actions")).toBeInViewport({ ratio: 1 });
+  const recording = await page.request.get(`${betaUrl()}api/tts-stream?lang=ro&text=${encodeURIComponent("M-am ascuns lângă o arenă antică monumentală unde luptau gladiatorii acum două milenii!")}`);
+  expect(recording.status()).toBe(200);
+  expect((await recording.body()).subarray(0, 4).toString()).toBe("RIFF");
+});
+
 async function navigateMapWithMobileControls(
   page: Page,
   map: Locator,
   viewport: { width: number; height: number },
 ) {
+  const toggle = page.getByTestId("map-workspace-toggle");
+  const wasCollapsed = !(await page.getByTitle("Joystick Navigare Hartă Sus").isVisible());
+  if (wasCollapsed) await toggle.click();
   const zoomIn = page.getByTitle("Zoom In Hartă (+)");
   const zoomOut = page.getByTitle("Zoom Out Hartă (−)");
   const joystick = page.getByTitle("Joystick Navigare Hartă Sus");
@@ -367,6 +419,7 @@ async function navigateMapWithMobileControls(
   await page.waitForTimeout(100);
   await page.mouse.up();
   await expect.poll(() => mapPane.getAttribute("style")).not.toBe(paneBefore);
+  if (wasCollapsed) await toggle.click();
 }
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 740, height: 360 }]) {
@@ -392,7 +445,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 740, height: 360 }
 
     await expect.poll(() => mapPane.getAttribute("style")).not.toBe(paneBeforeDrag);
     await expect(map.locator(".custom-pin-selected")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Confirmă marcajul #1/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Confirmă marcajul #1/i })).toBeDisabled();
 
     const zoomBeforePinch = Number(await map.getAttribute("data-map-zoom"));
     await cdp.send("Input.dispatchTouchEvent", {
@@ -417,7 +470,6 @@ test("authenticated narrow-screen pinch stays usable at both map zoom limits", a
   const map = await startAuthenticatedRound(page, { width: 320, height: 568 });
   // The introductory hint covers the map while ZAPI is hiding.
   const intro = page.getByRole("heading", { name: "ZAPI se ascunde! Ascultă indiciul:", exact: true });
-  await expect(intro).toBeVisible({ timeout: 20_000 });
   await expect(intro).toBeHidden({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: /marcaj.*hartă/i })).toBeVisible({ timeout: 20_000 });
   const minZoom = Number(await map.getAttribute("data-map-min-zoom"));
@@ -518,6 +570,8 @@ test("beta round keeps an unconfirmed pin after rotating from portrait to landsc
   await expect(confirmPin).toBeEnabled();
 
   await confirmPin.click();
+  await expect(page.getByRole("button", { name: "Runda Următoare", exact: true })).toHaveCount(0);
+  await placeAndConfirmPin(page, 2);
   await expect(page.getByRole("button", { name: "Runda Următoare", exact: true })).toBeVisible();
   assertNoBrowserFailures();
 });
@@ -565,9 +619,7 @@ test("authenticated game controls stay accessible on compact desktop landscape",
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   expect(await page.evaluate(() => window.scrollX)).toBe(0);
 
-  await placePin.click();
-  await expect(confirmPin).toBeEnabled();
-  await confirmPin.click();
+  await placeAndConfirmPin(page);
 
   const nextRound = page.locator("main").getByRole("button", { name: "Runda Următoare", exact: true });
   await assertActionReachable(nextRound, "Next round");
@@ -576,17 +628,18 @@ test("authenticated game controls stay accessible on compact desktop landscape",
   assertNoBrowserFailures();
 });
 
-async function placeAndConfirmPin(page: Page) {
+async function placeAndConfirmPin(page: Page, firstPin = 1) {
   const placePin = page.getByRole("button", { name: /marcaj.*hartă/i });
   await expect(placePin).toBeVisible({ timeout: 20_000 });
-  await placePin.click();
-
-  const confirmPin = page.getByRole("button", { name: /Confirmă marcajul #1/i });
-  await expect(confirmPin).toBeEnabled();
-  await confirmPin.click();
-
-  await expect(page.getByRole("button", { name: "Runda Următoare" })).toBeVisible();
-  await expect(page.getByText("#1✓", { exact: true })).toBeVisible();
+  for (let pin = firstPin; pin <= 3; pin++) {
+    await expect(page.getByRole("button", { name: "Runda Următoare", exact: true })).toHaveCount(0);
+    await placePin.click();
+    const confirmPin = page.getByRole("button", { name: new RegExp(`Confirmă marcajul #${pin}`, "i") });
+    await expect(confirmPin).toBeEnabled();
+    await confirmPin.click();
+    if (await page.getByRole("button", { name: "Runda Următoare", exact: true }).isVisible()) break;
+  }
+  await expect(page.getByRole("button", { name: "Runda Următoare" })).toBeVisible({ timeout: 20_000 });
 }
 
 test("six authenticated seekers can pin without the answer and see the common server reveal @subdirectory", async ({ browser }) => {
@@ -742,6 +795,9 @@ async function startAuthenticatedRound(page: Page, viewport: { width: number; he
   await page.getByRole("button", { name: "Intră în Joc" }).click();
   await page.getByRole("button", { name: /Start Joc/ }).click();
   await expect(page.locator(".leaflet-container")).toBeVisible();
+  const openingHint = page.getByRole("heading", { name: "ZAPI se ascunde! Ascultă indiciul:", exact: true });
+  await expect(openingHint).toBeVisible({ timeout: 20_000 });
+  await expect(openingHint).toBeHidden({ timeout: 20_000 });
 
   return page.locator(".leaflet-container").first();
 }
