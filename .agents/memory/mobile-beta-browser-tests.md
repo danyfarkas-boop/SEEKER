@@ -45,6 +45,12 @@ For repeated in-round touch gestures, wait for the introductory hint to appear a
 
 **How to apply:** Synchronize with the actual intro lifecycle, not just map visibility. Wait before opening conditional control panels too: round startup can reset the active panel and unmount its joystick mid-test. Recompute touch coordinates from the current map bounds because the mobile layout can change during startup.
 
+Audio playback starting successfully does not prove that hint text and speech are synchronized.
+
+**Why:** A playback-only check missed the user's case where the text finished before delayed speech began.
+
+**How to apply:** Hold the audio response beyond the old startup grace period, then use a clip longer than the hint's nominal countdown. Verify the text remains visible before playback and until audio ends; also dismiss while loading and verify that no speech starts afterward.
+
 Browser init scripts run before the preview installs its storage namespace wrapper.
 
 **Why:** Seeding an unprefixed player identity before bootstrap created a second seeker on navigation, filling a six-person test room after only three browsers.

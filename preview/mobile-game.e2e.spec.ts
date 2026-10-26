@@ -369,6 +369,63 @@ test("beta is fully unlocked and original ZAPI loads while the map fills the pla
   expect((await recording.body()).subarray(0, 4).toString()).toBe("RIFF");
 });
 
+for (const cancelBeforePlayback of [false, true]) {
+  test(`hint text waits for delayed voice${cancelBeforePlayback ? " and skipping cancels late playback" : " and remains until long speech ends"}`, async ({ page }) => {
+    await stubOptionalDependencies(page);
+    await page.addInitScript(() => {
+      const originalAudio = window.Audio;
+      (window as any).__speechTimingAudio = [];
+      window.Audio = class extends originalAudio {
+        constructor(...args: ConstructorParameters<typeof Audio>) {
+          super(...args);
+          (window as any).__speechTimingAudio.push(this);
+        }
+      };
+    });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let requested!: () => void;
+    const pending = new Promise<void>(resolve => { requested = resolve; });
+    await page.route("**/api/tts-stream**", async route => {
+      if (!new URL(route.request().url()).searchParams.has("text")) return route.fallback();
+      requested();
+      await gate;
+      // 24 here produces 12 seconds of PCM16 audio with this fixture.
+      await route.fulfill({ status: 200, contentType: "audio/wav", body: makeSilentWave(24) }).catch(() => {});
+    });
+    try {
+      await page.goto(betaUrl());
+      await page.locator("#password").fill(betaPassword!);
+      await page.getByRole("button", { name: "Enter game", exact: true }).click();
+      await page.getByRole("combobox").first().selectOption("ro");
+      await page.getByRole("button", { name: "Intră în Joc", exact: true }).click();
+      await page.getByTestId("game-start-button").filter({ visible: true }).click();
+      const heading = page.getByRole("heading", { name: "ZAPI se ascunde! Ascultă indiciul:", exact: true });
+      await expect(heading).toBeVisible({ timeout: 20_000 });
+      await pending;
+      const progress = page.locator("[data-speech-progress]:visible");
+      if (cancelBeforePlayback) {
+        await page.getByRole("button", { name: /Jocul continuă în/ }).click();
+        await expect(heading).toBeHidden();
+        release();
+        await page.waitForTimeout(600);
+        expect(await page.evaluate(() => (window as any).__speechTimingAudio.every((audio: HTMLAudioElement) => audio.paused))).toBe(true);
+      } else {
+        await page.waitForTimeout(9_500);
+        await expect(heading).toBeVisible();
+        await expect(progress).toHaveAttribute("data-speech-progress", "0.03");
+        release();
+        await page.waitForFunction(() => (window as any).__speechTimingAudio.some((audio: HTMLAudioElement) =>
+          audio.src.includes("text=") && !audio.paused && audio.currentTime > 9), undefined, { timeout: 20_000 });
+        await expect(heading).toBeVisible();
+        await expect.poll(async () => Number(await progress.getAttribute("data-speech-progress"))).toBeGreaterThan(0.6);
+        await expect(heading).toBeHidden({ timeout: 10_000 });
+        expect(await page.evaluate(() => (window as any).__speechTimingAudio.every((audio: HTMLAudioElement) => audio.paused))).toBe(true);
+      }
+    } finally { release(); }
+  });
+}
+
 async function navigateMapWithMobileControls(
   page: Page,
   map: Locator,

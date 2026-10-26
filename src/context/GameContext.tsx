@@ -12,6 +12,8 @@ import {
   ReactNode,
   useCallback,
 } from 'react';
+import { getPlaybackStatus } from '../services/audioPlayback';
+import { shouldHoldSpeechPresentation, SPEECH_LOAD_TIMEOUT_MS, SPEECH_PRESENTATION_TIMEOUT_MS } from '../services/speechTiming';
 // Import through the SAME public entry as automatic JSX. In development Vite
 // prebundles this entry; importing its context from source would create a second
 // context instance and make the renderer use the default Romanian language.
@@ -894,59 +896,46 @@ export function GameProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!zapiSpotlight || !zapiSpotlight.active) return;
 
-    if (zapiSpotlight.countdown <= 0) {
-      setZapiSpotlight(null);
-      return;
-    }
-
-    const tickStartedAt = performance.now();
-    const maxSec = zapiSpotlight.phase === 'final' ? 8 : 5;
+    const mountedAt = performance.now();
+    let lastTickAt = mountedAt;
+    let countdown = zapiSpotlight.countdown;
 
     const interval = window.setInterval(() => {
       const now = performance.now();
-      const audio = getSharedAudioElement();
-
-      // At the start of the spotlight (countdown === maxSec), wait for the voice to begin speaking
-      // (up to 2.6s safety cap) so the 5 seconds don't tick down before ZAPI starts talking!
-      if (
-        isVoiceEnabledRef.current &&
-        zapiSpotlight.countdown === maxSec &&
-        !isCurrentAudioActivelyPlaying() &&
-        !hasCurrentAudioEnded() &&
-        now - tickStartedAt < 2600
-      ) {
+      const status = getPlaybackStatus();
+      const playing = isCurrentAudioActivelyPlaying();
+      const ended = hasCurrentAudioEnded();
+      const elapsed = now - mountedAt;
+      if (shouldHoldSpeechPresentation(status, playing, ended,
+        isVoiceEnabledRef.current, elapsed, countdown)) {
+        lastTickAt = now;
         return;
       }
-
-      if (now - tickStartedAt < 1000) {
+      if (isVoiceEnabledRef.current && !ended &&
+        ((status === 'loading' && elapsed >= SPEECH_LOAD_TIMEOUT_MS) ||
+         ((playing || status === 'playing' || status === 'device-playing') &&
+          elapsed >= SPEECH_PRESENTATION_TIMEOUT_MS))) {
+        stopGeminiSpeech();
+      }
+      if (now - lastTickAt < 1000) {
         return;
       }
-
-      // On the final second (countdown === 1), if ZAPI is still actively speaking her sentence,
-      // wait until she finishes (up to 4.5s extra safety cap) before closing the spotlight!
-      if (
-        isVoiceEnabledRef.current &&
-        zapiSpotlight.countdown <= 1 &&
-        isCurrentAudioActivelyPlaying() &&
-        now - tickStartedAt < 4500
-      ) {
-        return;
+      lastTickAt = now;
+      countdown--;
+      if (countdown <= 0) {
+        clearInterval(interval);
+        stopGeminiSpeech();
+        setZapiSpotlight(null);
+      } else {
+        setZapiSpotlight(prev => prev?.active ? { ...prev, countdown } : prev);
       }
-
-      clearInterval(interval);
-      setZapiSpotlight((prev) => {
-        if (!prev || !prev.active) return null;
-        if (prev.countdown <= 1) {
-          return null;
-        }
-        return { ...prev, countdown: prev.countdown - 1 };
-      });
     }, 80);
 
     return () => clearInterval(interval);
-  }, [zapiSpotlight]);
+  }, [zapiSpotlight?.active, zapiSpotlight?.phase, zapiSpotlight?.message]);
 
   const dismissSpotlight = () => {
+    stopGeminiSpeech();
     setZapiSpotlight(null);
   };
 

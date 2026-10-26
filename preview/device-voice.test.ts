@@ -2,6 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { speakGeminiText, stopGeminiSpeech, isCurrentAudioActivelyPlaying, hasCurrentAudioEnded } from "../src/services/geminiService";
 import { getPlaybackStatus, retryPlayback } from "../src/services/audioPlayback";
+import { shouldHoldSpeechPresentation, SPEECH_LOAD_TIMEOUT_MS, SPEECH_PRESENTATION_TIMEOUT_MS } from "../src/services/speechTiming";
+
+test("speech presentation waits for delayed audio and long speech, but not failure, mute or completion", () => {
+  assert.equal(shouldHoldSpeechPresentation("loading", false, false, true, 10_000, 5), true);
+  assert.equal(shouldHoldSpeechPresentation("loading", false, false, true, 10_000, 1), true);
+  assert.equal(shouldHoldSpeechPresentation("loading", false, false, true, SPEECH_LOAD_TIMEOUT_MS, 5), false);
+  for (const status of ["playing", "device-playing"] as const) {
+    assert.equal(shouldHoldSpeechPresentation(status, true, false, true, 20_000, 1), true);
+    assert.equal(shouldHoldSpeechPresentation(status, true, false, true, SPEECH_PRESENTATION_TIMEOUT_MS, 1), false);
+    assert.equal(shouldHoldSpeechPresentation(status, true, true, true, 20_000, 1), false);
+    assert.equal(shouldHoldSpeechPresentation(status, true, false, false, 20_000, 1), false);
+  }
+  for (const status of ["blocked", "unavailable", "idle"] as const) {
+    assert.equal(shouldHoldSpeechPresentation(status, false, false, true, 100, 1), false);
+  }
+});
 
 test("missing recordings use matching device speech; mute, language and autoplay remain enforced", async () => {
   const originals = Object.getOwnPropertyDescriptors(globalThis);

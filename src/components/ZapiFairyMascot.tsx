@@ -920,6 +920,7 @@ interface ComicSpeechRectangleProps {
    * Determines how many words have appeared inside the comic rectangle!
    */
   progress: number;
+  revealAhead?: boolean;
   /**
    * Position of the triangular comic pointer ('left' | 'top' | 'bottom')
    */
@@ -936,15 +937,16 @@ interface ComicSpeechRectangleProps {
 export function ComicSpeechRectangle({
   text,
   progress,
+  revealAhead = true,
   tailPosition = 'left',
   badgeText,
   onReplayClick,
 }: ComicSpeechRectangleProps) {
   const words = splitTextIntoSpokenWords(text);
   const clamped = Math.max(0, Math.min(1, progress));
-  // Reveal all words over the first 82% of the segment so the full sentence stays readable
-  // during ZAPI's natural breath pause (82%..100%) before closing & moving to the next category!
-  const wordRevealRatio = Math.min(1, clamped / 0.82);
+  // Category introductions can reveal early during a breath pause; spoken
+  // in-round hints follow the full playback duration instead.
+  const wordRevealRatio = Math.min(1, clamped / (revealAhead ? 0.82 : 1));
   const visibleCount = Math.max(
     1,
     Math.min(words.length, Math.ceil(wordRevealRatio * words.length))
@@ -952,7 +954,7 @@ export function ComicSpeechRectangle({
   const visibleWords = words.slice(0, visibleCount);
 
   return (
-    <div className="relative flex-1 min-w-0 transition-all duration-200">
+    <div className="relative flex-1 min-w-0 transition-all duration-200" data-speech-progress={clamped}>
       {/* Triangular Comic-Strip Pointer ("ca un triunghi") */}
       {tailPosition === 'left' && (
         <div

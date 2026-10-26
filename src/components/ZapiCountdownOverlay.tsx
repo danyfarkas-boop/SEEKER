@@ -8,6 +8,8 @@ import { useGame } from '../context/GameContext';
 import { Volume2, VolumeX, Sparkles, Compass, FastForward, Trophy, MapPin, Share2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ZapiFairyAvatar, ComicSpeechRectangle } from './ZapiFairyMascot';
+import { getPlaybackStatus } from '../services/audioPlayback';
+import { SPEECH_LOAD_TIMEOUT_MS } from '../services/speechTiming';
 import {
   getSharedAudioElement,
   isCurrentAudioActivelyPlaying,
@@ -39,6 +41,7 @@ export default function ZapiCountdownOverlay() {
     setWordProgress(0.03);
     const mountedAt = performance.now();
     let voiceStartedAt: number | null = null;
+    let readingStartedAt: number | null = null;
     const wordsCount = String(zapiSpotlight.message || '')
       .trim()
       .split(/\s+/)
@@ -55,14 +58,15 @@ export default function ZapiCountdownOverlay() {
           if (voiceStartedAt === null) {
             voiceStartedAt = now;
           }
-          if (Number.isFinite(audio.duration) && audio.duration > 1.2) {
-            const effectiveDuration = Math.max(1.0, audio.duration * 0.96);
+          if (getPlaybackStatus() !== 'device-playing' &&
+              Number.isFinite(audio.duration) && audio.duration > 1.2) {
+            const effectiveDuration = audio.duration;
             const ratio = Math.min(1, Math.max(0.03, audio.currentTime / effectiveDuration));
             setWordProgress(ratio);
             return;
           }
           const sinceVoiceStart = now - voiceStartedAt;
-          setWordProgress(Math.min(1, Math.max(0.03, sinceVoiceStart / estimatedSpeechMs)));
+          setWordProgress(Math.min(0.8, Math.max(0.03, sinceVoiceStart / estimatedSpeechMs)));
           return;
         }
 
@@ -73,18 +77,18 @@ export default function ZapiCountdownOverlay() {
           return;
         }
 
-        // 3. While the new audio stream is still connecting/buffering, HOLD at the first word
-        // for up to 3.4 seconds so the text NEVER races ahead of ZAPI's voice!
-        if (now - mountedAt < 3400 && !hasCurrentAudioEnded()) {
-          setWordProgress(0.03);
+        // Do not animate the sentence while the recording or device voice is
+        // still loading. The context cancels timed-out requests before closing.
+        if (!hasCurrentAudioEnded() &&
+            ((getPlaybackStatus() === 'loading' && now - mountedAt < SPEECH_LOAD_TIMEOUT_MS) ||
+             getPlaybackStatus() === 'playing' || getPlaybackStatus() === 'device-playing')) {
           return;
         }
 
-        // Safety fallback if browser blocked autoplay or network took > 3.4s
-        if (voiceStartedAt === null) {
-          voiceStartedAt = now;
-        }
-        const elapsedFallback = now - voiceStartedAt;
+        // Read normally if voice is blocked/unavailable, without leaving a
+        // pending request which could unexpectedly speak after the panel closes.
+        if (readingStartedAt === null) readingStartedAt = now;
+        const elapsedFallback = now - readingStartedAt;
         const ratio = Math.min(1, Math.max(0.03, elapsedFallback / estimatedSpeechMs));
         setWordProgress(ratio);
         if (ratio >= 1) {
@@ -274,6 +278,7 @@ export default function ZapiCountdownOverlay() {
                 />
                 <ComicSpeechRectangle
                   text={zapiSpotlight.message}
+                  revealAhead={false}
                   progress={wordProgress}
                   tailPosition="left"
                   badgeText={`ZAPI (${t.voiceLabel})`}
