@@ -369,6 +369,62 @@ test("beta is fully unlocked and original ZAPI loads while the map fills the pla
   expect((await recording.body()).subarray(0, 4).toString()).toBe("RIFF");
 });
 
+test("post-round images retry, blocked AI preserves the question, and first-badge progress records the location once", async ({ page }) => {
+  await stubOptionalDependencies(page);
+  await page.route("**/api/gemini/hide", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({
+      lat: 41.8902, lng: 12.4922, message: "M-am ascuns lângă o arenă antică monumentală unde luptau gladiatorii acum două milenii!",
+      cityCountry: "Roma, Italia", landmarkInfo: "Colosseum", categoryId: "historical",
+    }),
+  }));
+  let allowRegionalImage = false;
+  await page.route("**/api/location-image**", async route => {
+    if (!allowRegionalImage && new URL(route.request().url()).searchParams.get("zoom") === "13") {
+      return route.fulfill({ status: 503, contentType: "application/json", body: '{"code":"LOCATION_IMAGE_UNAVAILABLE"}' });
+    }
+    return route.continue();
+  });
+  await page.route("**/api/gemini/professor-qa", route => route.fulfill({
+    status: 503, contentType: "application/json", body: JSON.stringify({
+      code: "GAME_AI_ACCESS_DENIED", error: "AI-ul nu este disponibil acum.", consumeQuestionQuota: false,
+    }),
+  }));
+  await page.goto(betaUrl());
+  await page.locator("#password").fill(betaPassword!);
+  await page.getByRole("button", { name: "Enter game", exact: true }).click();
+  await page.getByRole("combobox").first().selectOption("ro");
+  await page.getByRole("button", { name: "Intră în Joc", exact: true }).click();
+  await page.getByTestId("category-historical").filter({ visible: true }).click();
+  await page.getByTestId("game-start-button").filter({ visible: true }).click();
+  const opening = page.getByRole("heading", { name: "ZAPI se ascunde! Ascultă indiciul:", exact: true });
+  await expect(opening).toBeVisible({ timeout: 20_000 });
+  await expect(opening).toBeHidden({ timeout: 20_000 });
+  await placeAndConfirmPin(page);
+  const state = await page.evaluate(() => JSON.parse(localStorage.getItem("babel_seeker_mastery_v1") || "{}"));
+  expect(state.subjectProgress.historical.roundsCompletedInCurrentLevel).toBe(1);
+  expect(state.lastPenaltyApplied.pointsDeducted).toBe(1000);
+  expect(state.visitedLocationIds.length).toBe(1);
+  expect(state.requiredLocationIds.length).toBeGreaterThan(7);
+  await expect.poll(() => page.getByTestId("location-image-0").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.getByTestId("retry-location-image-1")).toBeVisible();
+  allowRegionalImage = true;
+  await page.getByTestId("retry-location-image-1").click();
+  await expect.poll(() => page.getByTestId("location-image-1").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await page.screenshot({ path: "generated-artifacts/post-round-real-satellite-images.jpg" });
+  await page.getByRole("button", { name: /Deschideți fereastra Zapi/ }).click();
+  const question = page.getByPlaceholder(/Întreab-o pe Zapi/);
+  const text = "Când a fost construit Colosseumul?";
+  await question.fill(text);
+  await page.getByRole("button", { name: "Întreabă", exact: true }).click();
+  await expect(question).toHaveValue(text);
+  await expect(page.getByText("Serviciul AI nu are acces cu cheia configurată. Întrebarea este păstrată și nu a fost consumată.")).toBeVisible();
+  await page.getByRole("button", { name: /Vizualizați insigne/ }).click();
+  const progress = page.getByTestId("first-badge-location-progress");
+  await expect(progress).toContainText(`1 / ${state.requiredLocationIds.length}`);
+  await expect(progress).toContainText("−1.000");
+  await page.screenshot({ path: "generated-artifacts/first-badge-unique-location-progress.jpg" });
+});
+
 for (const cancelBeforePlayback of [false, true]) {
   test(`hint text waits for delayed voice${cancelBeforePlayback ? " and skipping cancels late playback" : " and remains until long speech ends"}`, async ({ page }) => {
     await stubOptionalDependencies(page);

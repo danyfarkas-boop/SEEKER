@@ -2,6 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
+import { locationCoverage } from '../data/locationProgress';
 import { aiMessage } from '../locales/ai-messages';
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -158,6 +159,8 @@ export default function ZapiPostRoundModal() {
     speakHint,
     resetGame,
     masteryState,
+    locationCatalogStatus,
+    reloadLocationCatalog,
     openMenuTab,
     t,
   } = useGame();
@@ -170,6 +173,7 @@ export default function ZapiPostRoundModal() {
   const [micStatusMessage, setMicStatusMessage] = useState<string | null>(null);
   const [shareToast, setShareToast] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
+  const [imageRetries, setImageRetries] = useState<Record<number, number>>({});
   const recognitionRef = useRef<any>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -177,6 +181,11 @@ export default function ZapiPostRoundModal() {
   const speechTranscriptRef = useRef<string>('');
 
   const isRo = languageCode === 'ro';
+  const coverage = locationCoverage(masteryState.requiredLocationIds, masteryState.visitedLocationIds);
+  useEffect(() => {
+    setFailedImages({});
+    setImageRetries({});
+  }, [gameState?.hiderLocation?.lat, gameState?.hiderLocation?.lng]);
 
   const cleanupMicStream = () => {
     if (recognitionRef.current) {
@@ -341,7 +350,6 @@ export default function ZapiPostRoundModal() {
     if (!clean || isAskingServer || questionsAskedCount >= 3) return;
 
     setIsAskingServer(true);
-    setCustomQuestionInput('');
     setMicStatusMessage(null);
     try {
       const res = await fetch('/api/gemini/professor-qa', {
@@ -359,10 +367,16 @@ export default function ZapiPostRoundModal() {
       });
       const data = await res.json();
       if (!res.ok || !data.reply) {
-        setMicStatusMessage(typeof data.error === "string" ? data.error : aiMessage(currentLanguage.code, "error"));
+        setCustomQuestionInput(clean);
+        setMicStatusMessage(data.code === "GAME_AI_ACCESS_DENIED"
+          ? (isRo
+            ? 'Serviciul AI nu are acces cu cheia configurată. Întrebarea este păstrată și nu a fost consumată.'
+            : 'The AI service cannot access the configured key. Your question is saved and has not been counted.')
+          : typeof data.error === "string" ? data.error : aiMessage(currentLanguage.code, "error"));
         return;
       }
       if (res.ok && data.reply) {
+        setCustomQuestionInput('');
         if (data.consumeQuestionQuota !== false) {
           setQuestionsAskedCount((c) => Math.min(3, c + 1));
         }
@@ -866,16 +880,15 @@ export default function ZapiPostRoundModal() {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {encyclopedia.photos.map((photo, idx) => (
-                    <a
+                    <div
                       key={idx}
-                      href={photo.sourcePageUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
                       className="group relative rounded-xl overflow-hidden border border-slate-800 bg-slate-900 flex flex-col hover:border-amber-400/60 transition-colors"
                     >
+                      <a href={photo.sourcePageUrl} target="_blank" rel="noopener noreferrer">
                       {!failedImages[idx] ? (
                         <img
-                          src={photo.imageUrl}
+                          data-testid={`location-image-${idx}`}
+                          src={`${photo.imageUrl}&retry=${imageRetries[idx] || 0}`}
                           alt={photo.title}
                           referrerPolicy="no-referrer"
                           onError={() =>
@@ -887,6 +900,7 @@ export default function ZapiPostRoundModal() {
                         <div className="w-full h-32 bg-gradient-to-br from-slate-800 via-slate-900 to-indigo-950 flex flex-col items-center justify-center p-3 text-center">
                           <Globe className="w-6 h-6 text-amber-400 mb-1" />
                           <span className="text-xs font-bold text-slate-200">{photo.title}</span>
+                          <span className="text-xs text-amber-200">{isRo ? 'Imagine indisponibilă momentan' : 'Image temporarily unavailable'}</span>
                         </div>
                       )}
                       <div className="p-2 bg-slate-950/95 flex items-center justify-between gap-2 text-[11px]">
@@ -898,7 +912,18 @@ export default function ZapiPostRoundModal() {
                         </div>
                         <ExternalLink className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                       </div>
-                    </a>
+                      </a>
+                      {failedImages[idx] && (
+                        <button type="button" data-testid={`retry-location-image-${idx}`}
+                          className="min-h-11 px-3 py-2 bg-slate-800 text-amber-200 text-xs font-bold"
+                          onClick={() => {
+                            setImageRetries(prev => ({ ...prev, [idx]: (prev[idx] || 0) + 1 }));
+                            setFailedImages(prev => ({ ...prev, [idx]: false }));
+                          }}>
+                          {isRo ? 'Reîncearcă imaginea' : 'Retry image'}
+                        </button>
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>
@@ -1204,6 +1229,28 @@ export default function ZapiPostRoundModal() {
            ===================================================================== */}
         {isBadgesStep && (
           <div className="space-y-4">
+            {masteryState.currentLevel === 1 && (
+              <div className="p-4 rounded-2xl bg-slate-950 border border-amber-500/50 text-sm text-slate-200"
+                data-testid="first-badge-location-progress">
+                <p className="font-bold text-amber-300">
+                  {isRo ? 'Prima insignă — locații distincte vizitate' : 'First badge — unique locations visited'}:
+                  {' '}{coverage.completed} / {coverage.total || '…'}
+                </p>
+                <p>{isRo
+                  ? 'Toate locațiile sunt obligatorii, pe lângă cele 20 de runde și 75.000 de puncte în fiecare categorie. O locație repetată nu se numără din nou.'
+                  : 'Visit every location, in addition to 20 rounds and 75,000 points in every category. Repeat visits do not increase this count.'}</p>
+                <p>{isRo
+                  ? 'Cel mai bun pin peste 30 km: −1.000 de puncte o singură dată pe rundă, de la prima depășire.'
+                  : 'Best pin over 30 km: −1,000 points once per round, from the first violation.'}</p>
+                {locationCatalogStatus !== 'ready' && (
+                  <p role="status">
+                    {isRo ? 'Catalogul locațiilor nu este încă disponibil; insigna nu poate fi acordată până la verificare.' : 'Location catalogue is not ready; the badge cannot be awarded until it is verified.'}
+                    {locationCatalogStatus === 'error' && <button type="button" className="underline ml-2 min-h-11"
+                      onClick={() => void reloadLocationCatalog()}>{isRo ? 'Reîncearcă' : 'Retry'}</button>}
+                  </p>
+                )}
+              </div>
+            )}
             {shareToast && (
               <div className="p-3 rounded-xl bg-emerald-950 border border-emerald-400 text-emerald-200 text-xs font-extrabold">
                 {shareToast}
@@ -1255,8 +1302,8 @@ export default function ZapiPostRoundModal() {
                       </div>
                       {strikes > 0 && (
                         <div className="font-mono text-red-400 text-[10px]">
-                          Greșeli &gt;{currentLevelSpec.maxDistanceKm}km: {strikes}/
-                          {currentLevelSpec.maxStrikesBeforePenalty}
+                          {isRo ? 'Depășiri' : 'Over limit'} &gt;{currentLevelSpec.maxDistanceKm}km: {strikes}
+                          {currentLevelSpec.level === 1 ? ' (−1.000 / rundă)' : `/${currentLevelSpec.maxStrikesBeforePenalty}`}
                         </div>
                       )}
                     </div>

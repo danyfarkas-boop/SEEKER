@@ -11,7 +11,8 @@ export async function geminiHide(
   zoneId: string,
   languageCode = "ro",
   languageName = "Romanian",
-  categoryId = "all"
+  categoryId = "all",
+  visitedLocationIds: string[] = []
 ): Promise<{
   lat: number;
   lng: number;
@@ -26,7 +27,7 @@ export async function geminiHide(
     const response = await fetch("/api/gemini/hide", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ zoneId, categoryId, languageCode, languageName }),
+      body: JSON.stringify({ zoneId, categoryId, languageCode, languageName, visitedLocationIds }),
       signal: controller.signal,
     });
     clearTimeout(timeoutId);

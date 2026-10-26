@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { getPlaybackStatus } from '../services/audioPlayback';
 import { shouldHoldSpeechPresentation, SPEECH_LOAD_TIMEOUT_MS, SPEECH_PRESENTATION_TIMEOUT_MS } from '../services/speechTiming';
+import { locationProgressId } from '../data/locationProgress';
 // Import through the SAME public entry as automatic JSX. In development Vite
 // prebundles this entry; importing its context from source would create a second
 // context instance and make the renderer use the default Romanian language.
@@ -250,6 +251,8 @@ interface GameContextType {
   getShareableRoomUrl: () => string;
   // Superprofesoara Zapi Post-Round Encyclopedia, Q&A (3 Questions) & 7-Level Mastery + Progressive Timer
   masteryState: PlayerMasteryState;
+  locationCatalogStatus: 'loading' | 'ready' | 'error';
+  reloadLocationCatalog: () => Promise<void>;
   roundTimeRemaining: number;
   roundDurationSeconds: number;
   isPostRoundProfessorOpen: boolean;
@@ -404,6 +407,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
           return {
             ...initial,
             ...parsed,
+            requiredLocationIds: [],
+            visitedLocationIds: Array.isArray(parsed.visitedLocationIds)
+              ? parsed.visitedLocationIds.filter((id: unknown) => typeof id === 'string') : [],
             lastPenaltyApplied: sanitizedPenalty,
           };
         }
@@ -414,6 +420,37 @@ export function GameProvider({ children }: { children: ReactNode }) {
     return initial;
   });
   const masteryStateRef = useRef<PlayerMasteryState>(masteryState);
+  const [locationCatalogStatus, setLocationCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const reloadLocationCatalog = useCallback(async () => {
+    setLocationCatalogStatus('loading');
+    try {
+      const response = await fetch('/api/location-catalog', { signal: AbortSignal.timeout(10_000) });
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.locationIds) || !data.locationIds.length ||
+          !data.locationIds.every((id: unknown) => typeof id === 'string' && /^location_[0-9a-f]+$/.test(id))) {
+        throw new Error('CATALOG_UNAVAILABLE');
+      }
+      const ids = [...new Set<string>(data.locationIds)];
+      // Migrate only genuinely recorded old destinations; never infer visits
+      // from round counts or award unknown locations.
+      let recovered: string[] = [];
+      try {
+        const history = JSON.parse(localStorage.getItem('babel_seeker_round_history_v1') || '[]');
+        if (Array.isArray(history)) recovered = history
+          .filter(item => Number.isFinite(item?.lat) && Number.isFinite(item?.lng))
+          .map(item => locationProgressId(item.lat, item.lng));
+      } catch { /* Keep current progress if old history is unavailable. */ }
+      setMasteryState(prev => ({
+        ...prev, requiredLocationIds: ids,
+        visitedLocationIds: [...new Set([...(prev.visitedLocationIds || []), ...recovered.filter(id => ids.includes(id))])],
+      }));
+      setLocationCatalogStatus('ready');
+    } catch {
+      setMasteryState(prev => ({ ...prev, requiredLocationIds: [] }));
+      setLocationCatalogStatus('error');
+    }
+  }, []);
+  useEffect(() => { void reloadLocationCatalog(); }, [reloadLocationCatalog]);
   useEffect(() => {
     masteryStateRef.current = masteryState;
     try {
@@ -1576,7 +1613,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         gameState.zoneId,
         activeLang.code,
         activeLang.englishName,
-        gameState.categoryId || 'all'
+        gameState.categoryId || 'all',
+        masteryStateRef.current.visitedLocationIds || []
       ),
       cometFlightDelay,
     ]);
@@ -2164,7 +2202,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         rawPointsEarned: points, guessesCount: player.guesses.length,
       });
       setMasteryState(evaluation.nextState);
-      saveScoreToBabelTravelMemory(points, player.score ?? Infinity);
+      setLastRoundPoints(evaluation.netPointsDelta);
+      saveScoreToBabelTravelMemory(evaluation.netPointsDelta, player.score ?? Infinity);
       recordDiscoveredDestination({
         roundNumber: gameState.round, cityCountry: gameState.hiderCityCountry || '',
         landmarkInfo: gameState.hiderLandmarkInfo || '', ...gameState.hiderLocation,
@@ -2328,7 +2367,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         gameState.zoneId,
         activeLang.code,
         activeLang.englishName,
-        gameState.categoryId || 'all'
+        gameState.categoryId || 'all',
+        masteryStateRef.current.visitedLocationIds || []
       ),
       cometFlightDelay,
     ]);
@@ -2569,6 +2609,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         leaveRoomToSolo,
         getShareableRoomUrl,
         masteryState,
+        locationCatalogStatus,
+        reloadLocationCatalog,
         roundTimeRemaining,
         roundDurationSeconds,
         isPostRoundProfessorOpen,

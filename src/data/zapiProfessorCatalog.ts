@@ -89,8 +89,8 @@ export const MASTERY_LEVELS: MasteryLevelSpec[] = [
     maxDistanceKm: 30,
     minPointsPerSubject20: 75000,
     minTotalGlobalPoints: 525000,
-    maxStrikesBeforePenalty: 3,
-    strikePenaltyPoints: 0,
+    maxStrikesBeforePenalty: 1,
+    strikePenaltyPoints: 1000,
     perKmOverLimitPenalty: 0,
     gradientClass: 'from-amber-300 via-yellow-500 to-amber-800',
     rimColorHex: '#F59E0B',
@@ -314,6 +314,8 @@ export function getLocalizedBadgeSubtitle(spec: MasteryLevelSpec, langCode: stri
   return spec.localizedSubtitle[langCode] || spec.localizedSubtitle.en || spec.localizedSubtitle.ro;
 }
 
+import { locationProgressId, locationCoverage } from './locationProgress';
+
 export interface SubjectMasteryProgress {
   subjectId: ThematicSubjectId;
   roundsCompletedInCurrentLevel: number; // 0..20
@@ -324,6 +326,8 @@ export interface SubjectMasteryProgress {
 }
 
 export interface PlayerMasteryState {
+  requiredLocationIds: string[];
+  visitedLocationIds: string[];
   currentLevel: number; // 1..7
   unlockedBadgeIds: string[];
   subjectProgress: Record<ThematicSubjectId, SubjectMasteryProgress>;
@@ -358,6 +362,8 @@ export function createInitialMasteryState(): PlayerMasteryState {
     };
   }
   return {
+    requiredLocationIds: [],
+    visitedLocationIds: [],
     currentLevel: 1,
     unlockedBadgeIds: [],
     subjectProgress,
@@ -440,7 +446,11 @@ export function evaluateRoundMasteryTransition(
   let reasonRo = '';
   let reasonEn = '';
 
-  if (spec.level === 7 && isOverDistanceCap && effectiveDistKm !== null) {
+  if (spec.level === 1 && isOverDistanceCap) {
+    penaltyDeducted = spec.strikePenaltyPoints;
+    reasonRo = `Cel mai bun pin al rundei este la ${effectiveDistKm!.toFixed(1)} km, peste limita de 30 km: -1.000 de puncte, o singură dată pe rundă.`;
+    reasonEn = `The round's best pin is ${effectiveDistKm!.toFixed(1)} km away, beyond the 30 km limit: -1,000 points, once per round.`;
+  } else if (spec.level === 7 && isOverDistanceCap && effectiveDistKm !== null) {
     // Super Apprentice (5s): max 1 km allowed; -1,000 points for every 1 km over 1 km!
     penaltyDeducted = kmOver * 1000;
     reasonRo = `Nivel Suprem (${spec.englishBadgeTitle}): Pinul a fost la ${Math.round(effectiveDistKm)} km (${kmOver} km peste limita de 1 km) → -${penaltyDeducted.toLocaleString()} puncte (-1.000 pct / km greșit)!`;
@@ -510,7 +520,12 @@ export function evaluateRoundMasteryTransition(
   }
 
   // Check if ALL 7 subjects are qualified (20 rounds each + minimum points + global continents) to PROMOTE!
-  const allSubjectsQualified = ALL_THEMATIC_SUBJECTS.every(
+  const visitedLocationIds = [...new Set([
+    ...(prevState.visitedLocationIds || []),
+    locationProgressId(params.lat, params.lng),
+  ])];
+  const coverage = locationCoverage(prevState.requiredLocationIds, visitedLocationIds);
+  const allSubjectsQualified = (spec.level !== 1 || coverage.complete) && ALL_THEMATIC_SUBJECTS.every(
     (s) => updatedSubjectProgress[s]?.qualifiedForNextLevel
   );
 
@@ -560,6 +575,8 @@ export function evaluateRoundMasteryTransition(
 
   return {
     nextState: {
+      requiredLocationIds: prevState.requiredLocationIds || [],
+      visitedLocationIds,
       currentLevel: nextLevel,
       unlockedBadgeIds,
       subjectProgress: updatedSubjectProgress,
@@ -685,15 +702,15 @@ export function buildLocationEncyclopedia(params: {
   const photos: LocationPhotoItem[] = [
     {
       title: `${landmarkTitleEn} — Detaliu Satelitar de Înaltă Rezoluție`,
-      imageUrl: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${yTile}/${xTile}`,
-      sourcePageUrl: `https://commons.wikimedia.org/w/index.php?search=${wikiQueryEn}&title=Special:MediaSearch&type=image`,
-      attribution: 'Esri World Imagery / NASA / USGS & Wikimedia Commons',
+      imageUrl: `/api/location-image?lat=${lat}&lng=${lng}&zoom=${zoom}`,
+      sourcePageUrl: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
+      attribution: 'Esri World Imagery',
     },
     {
       title: `${cityCountryEn} — Perspectivă Orbitală Regională`,
-      imageUrl: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoomWide}/${yWide}/${xWide}`,
-      sourcePageUrl: `https://earthobservatory.nasa.gov/search?q=${cityQueryEn}`,
-      attribution: 'NASA Earth Observatory / Orbital View',
+      imageUrl: `/api/location-image?lat=${lat}&lng=${lng}&zoom=${zoomWide}`,
+      sourcePageUrl: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
+      attribution: 'Esri World Imagery',
     },
   ];
 

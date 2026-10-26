@@ -20,6 +20,8 @@ import { mountGameAi, GAME_AI_MODEL } from "./preview/game-ai";
 import { mountBetaAccess } from "./preview/beta-access";
 import { PostgresBetaSessionStore } from "./preview/beta-session-store";
 import { roomCredentials, validRoomPoint } from "./preview/room-security";
+import { mountLocationImages } from "./preview/location-images";
+import { locationProgressId } from "./src/data/locationProgress";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PREVIEW_AUDIO_DIR = process.env.BABELSEEKER_MEDIA_DIR || path.resolve(__dirname, "../../generated-artifacts/babelseeker-preview-media/audio");
@@ -670,7 +672,8 @@ const CATEGORIZED_WORLD_SPOTS: CuratedSpotEntry[] = [
 function pickCategorizedSpot(
   zoneId: string,
   categoryId = 'all',
-  languageCode = 'ro'
+  languageCode = 'ro',
+  visitedLocationIds: string[] = []
 ): HidingSpotData {
   let candidates = CATEGORIZED_WORLD_SPOTS.filter((spot) => {
     const categoryMatch =
@@ -701,7 +704,8 @@ function pickCategorizedSpot(
           Math.abs(prev.lat - c.lat) < 0.01 && Math.abs(prev.lng - c.lng) < 0.01
       )
   );
-  const poolToUse = freshCandidates.length > 0 ? freshCandidates : candidates;
+  const unvisited = candidates.filter(spot => !visitedLocationIds.includes(locationProgressId(spot.lat, spot.lng)));
+  const poolToUse = unvisited.length > 0 ? unvisited : freshCandidates.length > 0 ? freshCandidates : candidates;
   const item = poolToUse[Math.floor(Math.random() * poolToUse.length)];
 
   lastPickedCoords.push({ lat: item.lat, lng: item.lng });
@@ -754,6 +758,15 @@ async function startServer() {
   }
   app.use(previewPolicy(base));
   app.use(express.json({ limit: "10mb" }));
+  mountLocationImages(app, {
+    knownLocation: (lat, lng) => CATEGORIZED_WORLD_SPOTS.some(spot =>
+      Math.abs(spot.lat - lat) < 0.0001 && Math.abs(spot.lng - lng) < 0.0001),
+  });
+  app.get("/api/location-catalog", (_req, res) => {
+    res.setHeader("Cache-Control", "private, max-age=300");
+    res.json({ locationIds: [...new Set(CATEGORIZED_WORLD_SPOTS.map(spot =>
+      locationProgressId(spot.lat, spot.lng)))] });
+  });
   mountGameAi(app, {
     apiKey: process.env.GEOBABELSEEKER_API_KEY,
     roomContext: (req, professor) => {
@@ -1296,7 +1309,9 @@ async function startServer() {
     if (!isLocale(languageCode)) return res.status(400).json({ error: "Unsupported language" });
     // Use the actual curated source pack without contacting any AI provider.
     return res.json({
-      ...pickCategorizedSpot(zoneId, categoryId, languageCode),
+      ...pickCategorizedSpot(zoneId, categoryId, languageCode,
+        Array.isArray(req.body?.visitedLocationIds) ? req.body.visitedLocationIds
+          .filter((id: unknown) => typeof id === "string").slice(0, 500) : []),
       previewSource: "original_curated_catalog",
       translationVerified: isLocale(languageCode),
       translationSource: "reviewed_local_catalog",
