@@ -4,7 +4,7 @@ run = "pnpm run dev"
 [deployment]
 deploymentTarget = "vm"
 build = ["sh", "-c", "pnpm run build"]
-run = ["sh", "-c", "pnpm start"]
+run = ["sh", "-c", "PORT=3000 pnpm start"]
 
 [[ports]]
 localPort = 3000
