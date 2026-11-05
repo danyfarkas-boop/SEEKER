@@ -13,10 +13,11 @@ import { fileURLToPath } from "url";
 import { GoogleGenAI, Modality, Type } from "@google/genai";
 import { Pool } from "pg";
 import { ZONES } from "./src/constants";
-import { getTranslations, SUPPORTED_LANGUAGES } from "./src/i18n";
+import { getTranslations, getSourceTranslations, SUPPORTED_LANGUAGES } from "./src/i18n";
 import { previewPolicy } from "./preview/policy";
 import { isLocale, localizeText } from "./src/locales/text";
 import { mountGameAi, GAME_AI_MODEL } from "./preview/game-ai";
+import { createGameSpeech, validateSpeech, SpeechFailure, GAME_SPEECH_MODEL, milestoneSpeech } from "./preview/game-speech";
 import { mountBetaAccess } from "./preview/beta-access";
 import { PostgresBetaSessionStore } from "./preview/beta-session-store";
 import { roomCredentials, validRoomPoint } from "./preview/room-security";
@@ -787,6 +788,7 @@ async function startServer() {
       } : undefined;
     },
   });
+  const generateGameSpeech = createGameSpeech({ apiKey: process.env.GEOBABELSEEKER_API_KEY });
   app.use(`${base}audio`, express.static(PREVIEW_AUDIO_DIR));
   app.use(base, express.static(path.join(__dirname, "public")));
   const httpServer = createServer(app);
@@ -1196,6 +1198,7 @@ async function startServer() {
     isIntro = false
   ): Promise<{ buffer: Buffer; mimeType: string }> {
     const cleanText = String(text || "").trim();
+    validateSpeech(cleanText, languageCode);
     if (!cleanText) {
       throw new Error("Empty text");
     }
@@ -1246,7 +1249,9 @@ async function startServer() {
       }
     }
 
-    throw new Error("PREVIEW_AUDIO_NOT_RECORDED: dynamic voice is not connected");
+    // Preserve exact original recordings; generate only missing speech using
+    // this game's dedicated key, never legacy SDK credentials or another language.
+    return generateGameSpeech(cleanText, languageCode);
 
     // 2. Synthesize with Gemini 3.8 Live playful human fairy voice (Zephyr)!
     if (isIntro) {
@@ -1298,7 +1303,7 @@ async function startServer() {
     res.json({
       status: "ok",
       cachedVoices: koreMemoryCache.size + fastMp3MemoryCache.size,
-      ai: { configured: Boolean(process.env.GEOBABELSEEKER_API_KEY), model: GAME_AI_MODEL, speech: "recordings_only" },
+      ai: { configured: Boolean(process.env.GEOBABELSEEKER_API_KEY), model: GAME_AI_MODEL, speech: GAME_SPEECH_MODEL },
     });
   });
 
@@ -1702,13 +1707,14 @@ Return ONLY JSON matching the schema.`;
           res.setHeader("Cache-Control", "public, max-age=86400");
           return res.send(buf);
         }
-        // This isolated preview must never translate, generate or substitute
-        // another language when a milestone recording has not been imported.
-        return res.status(503).json({ error: "PREVIEW_AUDIO_NOT_RECORDED" });
+        const speech = await generateGameSpeech(milestoneSpeech[lang], lang);
+        res.setHeader("Content-Type", speech.mimeType);
+        res.setHeader("Cache-Control", "private, max-age=86400");
+        return res.send(speech.buffer);
       }
 
       const text = isIntro
-        ? getTranslations(lang).zapiCategoriesPresentationSpeech
+        ? getSourceTranslations(lang).zapiCategoriesPresentationSpeech
         : String(req.query.text || "").trim();
 
       if (!text) {
@@ -1721,13 +1727,13 @@ Return ONLY JSON matching the schema.`;
       );
       res.setHeader("Content-Type", mimeType);
       res.setHeader("Content-Length", String(buffer.length));
-      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.setHeader("Cache-Control", "private, max-age=86400");
       return res.send(buffer);
     } catch (error) {
-      if (!(error instanceof Error && error.message.startsWith("PREVIEW_AUDIO_NOT_RECORDED"))) {
-        console.error("Error in /api/tts-stream:", error);
-      }
-      return res.status(503).json({ error: "PREVIEW_AUDIO_NOT_RECORDED" });
+      const failure = error instanceof SpeechFailure ? error : new SpeechFailure(503, "GAME_SPEECH_UNAVAILABLE");
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Retry-After", "15");
+      return res.status(failure.status).json({ error: failure.code });
     }
   });
 
@@ -1740,7 +1746,7 @@ Return ONLY JSON matching the schema.`;
       const clean = String(text).trim();
       const isIntro =
         clean ===
-        getTranslations(String(languageCode)).zapiCategoriesPresentationSpeech.trim();
+        getSourceTranslations(String(languageCode)).zapiCategoriesPresentationSpeech.trim();
       const { buffer, mimeType } = await synthesizeKoreFemaleAudio(
         clean,
         String(languageCode),
@@ -1752,8 +1758,8 @@ Return ONLY JSON matching the schema.`;
         cached: true,
       });
     } catch (error) {
-      console.error("Error in /api/gemini/tts:", error);
-      return res.status(503).json({ error: "PREVIEW_AUDIO_NOT_RECORDED" });
+      const failure = error instanceof SpeechFailure ? error : new SpeechFailure(503, "GAME_SPEECH_UNAVAILABLE");
+      return res.status(failure.status).json({ error: failure.code });
     }
   });
 

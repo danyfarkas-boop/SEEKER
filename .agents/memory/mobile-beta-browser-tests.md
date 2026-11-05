@@ -51,6 +51,12 @@ Audio playback starting successfully does not prove that hint text and speech ar
 
 **How to apply:** Hold the audio response beyond the old startup grace period, then use a clip longer than the hint's nominal countdown. Verify the text remains visible before playback and until audio ends; also dismiss while loading and verify that no speech starts afterward.
 
+Live multilingual audio checks must reuse successful requests when resuming after provider quotas, and await actual media-time progression rather than a fixed subsecond delay.
+
+**Why:** A burst of live synthesis reached a provider rate limit, while a fast cached response exposed audio-device startup latency after `play()` resolved. Neither indicated a missing language.
+
+**How to apply:** Keep generated successes cached during the check, pause after rate limits, and use a bounded wait for `currentTime > 0`. Do not regenerate verified languages or treat a resolved play promise alone as proof of playback.
+
 Browser init scripts run before the preview installs its storage namespace wrapper.
 
 **Why:** Seeding an unprefixed player identity before bootstrap created a second seeker on navigation, filling a six-person test room after only three browsers.

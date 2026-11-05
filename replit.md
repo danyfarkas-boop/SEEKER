@@ -24,5 +24,5 @@
 - Do not show ZAPI on the tester password/login page: no fairy, flight, eyes, stardust or border-touch decoration there. The user explicitly requested complete removal from this page only; do not change ZAPI inside the game. Keep the language selector, immediate language switching and password protection intact.
 - Server source and secrets stay on the server. Authenticated browsers can inspect downloaded frontend JavaScript; never promise to hide it completely.
 - For 5–6 players, choose Meniu → Camere Live / Echipe, create an `open_party` room with capacity at least six, and share its room code. The room code is separate from the beta-access password.
-- Use the existing free map, not Google Maps. Existing recorded voices are preserved; no replacement audio generation is configured.
+- Use the existing free map, not Google Maps. ZAPI must speak every selectable language, not just display translated text. Preserve original recordings; generate missing speech using only the dedicated game key, without requiring installed device voices.
 - Automated checks do not replace real multi-device testing of joining, rounds, pins, timing, results, chat and reconnection.

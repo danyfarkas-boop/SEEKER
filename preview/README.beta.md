@@ -38,7 +38,11 @@ restricțiile de acces ale publicării Replit.
 
 1. Fiecare deschide adresa beta pe propriul telefon/calculator și introduce parola.
 2. Alegeți Limba Zapi. Înregistrările existente sunt păstrate exact.
-   Replicile noi care nu au o înregistrare rămân în scris; nu există o voce de înlocuire.
+   Replicile fără înregistrare sunt generate pe server cu vocea Zephyr, în limba
+   selectată, folosind exclusiv cheia dedicată jocului. Sunt conectate toate cele
+   24 de limbi din selector; nu sunt necesare voci instalate pe dispozitiv.
+   Generarea necesită acces Gemini TTS și cotă disponibilă la Google. Cererile
+   identice sunt reutilizate din cache; erorile nu declanșează altă limbă.
 3. Deschideți Meniu → Camere Live / Echipe.
 4. Gazda creează o cameră în modul grup / open_party, capacitate cel puțin 6.
    Modul 1v1 are 2 locuri, iar 2v2 are 4; nu le folosiți pentru testul cu 5–6 oameni.
