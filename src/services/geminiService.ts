@@ -20,6 +20,7 @@ export async function geminiHide(
   cityCountry: string;
   landmarkInfo: string;
   categoryId?: string;
+  authority: { roundId: string; deadline: number; maxAttempts: number };
 }> {
   try {
     const controller = new AbortController();
@@ -38,23 +39,7 @@ export async function geminiHide(
     console.error("Error getting hiding spot from server:", error);
   }
 
-  return {
-    lat: 37.8267,
-    lng: -122.4233,
-    message:
-      languageCode === "ro"
-        ? "Sunt pe o insulă stâncoasă înconjurată de curenți reci, în cea mai faimoasă închisoare de maximă siguranță din istorie!"
-        : "I am on a rocky island inside history's most famous maximum-security prison!",
-    cityCountry:
-      languageCode === "ro"
-        ? "Insula Alcatraz (San Francisco), SUA"
-        : "Alcatraz Island (San Francisco), USA",
-    landmarkInfo:
-      languageCode === "ro"
-        ? "Penitenciarul Federal Alcatraz („The Rock”) — legendara închisoare insulară din istoria criminologiei americane."
-        : "Alcatraz Federal Penitentiary — legendary island prison in American criminology history.",
-    categoryId: "criminology",
-  };
+  throw new Error(aiMessage(languageCode, "error"));
 }
 
 export async function geminiProvideHint(

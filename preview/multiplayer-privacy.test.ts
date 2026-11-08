@@ -64,7 +64,7 @@ function secret(snapshot: any) {
   assert.equal(snapshot.hiderCityCountry, "");
   assert.equal(snapshot.hiderLandmarkInfo, "");
   for (const player of Object.values(snapshot.players) as any[]) {
-    for (const field of ["score", "points", "totalPoints", "winningPinNumber"]) {
+    for (const field of ["score", "points", "netPoints", "totalPoints", "winningPinNumber"]) {
       assert.equal(Object.hasOwn(player, field), false, `hidden metadata: ${field}`);
     }
     for (const guess of player.guesses) {
@@ -153,7 +153,9 @@ for (const base of ["/", "/play/"]) {
             secret((await players[0].request(`/${roomId}`)).room);
           }
         }
-        assert.equal((await players[i].request("/guess", { roomId, round: 1, lat: 0, lng: 0 })).status, 409);
+        assert.equal((await players[i].request("/guess", {
+          roomId, round: 1, lat: 0, lng: 0, requestId: "new_fourth_pin",
+        })).status, 409);
         const cleared = await players[i].request("/draft-pin", { roomId, draftPin: null });
         assert.equal(cleared.status, 200);
         assert.equal(cleared.room.players[ids[i]].draftPin, null);
@@ -181,7 +183,7 @@ for (const base of ["/", "/play/"]) {
         const expected = best <= 1 ? 5000 : best <= 100 ? Math.max(4500, Math.round(5000 - best * 5))
           : Math.max(50, Math.min(4500, Math.round(4500 * Math.exp(-(best - 100) / 1800))));
         assert.equal(p.points, expected);
-        assert.equal(p.totalPoints, expected);
+        assert.equal(p.totalPoints, Math.max(0, expected - (best > 30 ? 1000 : 0)));
         assert.deepEqual((await players[i].request(`/${roomId}`)).room, latest);
       }
       assert.equal((await players[0].request("/reset", { roomId, round: 1, finishEarly: true })).status, 409);
@@ -195,7 +197,11 @@ for (const base of ["/", "/play/"]) {
       const early = await players[0].request("/reset", { roomId, round: 2, finishEarly: true });
       assert.equal(early.status, 200);
       assert.equal(early.room.status, "finished");
-      assert.equal(early.room.players[ids[0]].totalPoints, latest.players[ids[0]].totalPoints + early.room.players[ids[0]].points);
+      assert.equal(early.room.players[ids[0]].totalPoints,
+        Math.max(0, latest.players[ids[0]].totalPoints + early.room.players[ids[0]].netPoints));
+      assert.equal((await players[0].request("/reset", { roomId, round: 2, finishEarly: true })).status, 409);
+      assert.equal((await players[0].request(`/${roomId}`)).room.players[ids[0]].totalPoints,
+        early.room.players[ids[0]].totalPoints);
       const waiting = await players[0].request("/reset", { roomId, round: 2 });
       assert.equal(waiting.status, 200);
       assert.equal(waiting.room.status, "waiting");

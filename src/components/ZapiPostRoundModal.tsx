@@ -632,13 +632,13 @@ export default function ZapiPostRoundModal() {
   const handleShareBadge = async (spec: MasteryLevelSpec) => {
     const sub = getLocalizedBadgeSubtitle(spec, languageCode);
     const shareText = isRo
-      ? `🏅 Am obținut Insigna 3D „${spec.englishBadgeTitle}” (${sub} · Nivelul ${spec.level} · ${spec.secondsPerPin}s/pin) în BabelSeeker & Babel.Travel!`
-      : `🏅 I earned the 3D Badge "${spec.englishBadgeTitle}" (${sub} · Level ${spec.level} · ${spec.secondsPerPin}s/pin) on BabelSeeker & Babel.Travel!`;
+      ? `Antrenament BabelSeeker — previzualizare insignă „${spec.englishBadgeTitle}” (${sub} · Nivelul ${spec.level} · ${spec.secondsPerPin}s/pin). Fără recompense sau beneficii Babel.Travel.`
+      : `BabelSeeker training — badge preview "${spec.englishBadgeTitle}" (${sub} · Level ${spec.level} · ${spec.secondsPerPin}s/pin). No rewards or Babel.Travel benefits.`;
 
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `${spec.englishBadgeTitle} — BabelSeeker & Babel.Travel`,
+          title: `${spec.englishBadgeTitle} — BabelSeeker training`,
           text: shareText,
           url: window.location.origin,
         });

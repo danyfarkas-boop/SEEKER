@@ -7,3 +7,4 @@
 - [Retryable locale downloads](retryable-locale-downloads.md) — failed browser module imports can stay cached; use fresh same-origin requests for catalogs that need in-session retry.
 - [Multiplayer secrecy](multiplayer-secrecy.md) — precise feedback can reveal the target too; early finishers must wait for the common reveal.
 - [First badge rules](first-badge-rules.md) — all distinct locations plus existing qualifications; level-one penalty is once per round using the best pin.
+- [Scoring trust boundary](scoring-trust-boundary.md) — no verified identity means training only; browser progress never proves rewards, rankings or access.

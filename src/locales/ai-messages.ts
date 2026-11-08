@@ -25,6 +25,21 @@ const messages: Record<string, { error: string; notice: string }> = {
   sr: { error: "Вештачка интелигенција тренутно није доступна. Покушајте поново.", notice: "GeoBabelSeeker AI · Babel.Travel налози и плаћања нису повезани." },
 };
 
+const trainingLabels: Record<string, string> = {
+  ro: "Antrenament · Fără recompense", en: "Training · No rewards",
+  es: "Práctica · Sin recompensas", fr: "Entraînement · Sans récompenses",
+  de: "Training · Keine Belohnungen", it: "Allenamento · Nessuna ricompensa",
+  pt: "Treino · Sem recompensas", hu: "Gyakorlás · Jutalmak nélkül",
+  pl: "Trening · Bez nagród", nl: "Training · Geen beloningen",
+  tr: "Alıştırma · Ödül yok", el: "Εξάσκηση · Χωρίς ανταμοιβές",
+  ru: "Тренировка · Без наград", uk: "Тренування · Без нагород",
+  ar: "تدريب · دون مكافآت", he: "אימון · ללא פרסים",
+  hi: "अभ्यास · कोई पुरस्कार नहीं", zh: "练习模式 · 无奖励",
+  ja: "練習モード · 報酬なし", ko: "연습 모드 · 보상 없음",
+  sv: "Träning · Inga belöningar", cs: "Trénink · Bez odměn",
+  bg: "Тренировка · Без награди", sr: "Тренинг · Без награда",
+};
 export function aiMessage(language: string, kind: "error" | "notice") {
-  return (messages[language] ?? messages.en)[kind];
+  const message = (messages[language] ?? messages.en)[kind];
+  return kind === "notice" ? `${trainingLabels[language] ?? trainingLabels.en} · ${message}` : message;
 }

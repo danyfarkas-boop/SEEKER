@@ -43,7 +43,8 @@ function isAllowedPreviewApi(value: string): boolean {
   const path = getApiPath(value);
   return ['/api/gemini/hide', '/api/gemini/chat', '/api/gemini/hint', '/api/gemini/professor-qa',
     '/api/gemini/translate', '/api/gemini/transcribe-audio', '/api/tts-stream',
-    '/api/gemini/tts', '/api/rooms', '/api/location-catalog', '/api/location-image'].includes(path ?? '') || path?.startsWith('/api/rooms/') === true;
+    '/api/gemini/tts', '/api/rooms', '/api/location-catalog', '/api/location-image',
+    '/api/game/session', '/api/game/round/guess', '/api/game/round/finish', '/api/game/round/draft'].includes(path ?? '') || path?.startsWith('/api/rooms/') === true;
 }
 
 function createNamespacedStorage(storage: Storage): Storage {

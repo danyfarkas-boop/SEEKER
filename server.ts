@@ -18,6 +18,7 @@ import { previewPolicy } from "./preview/policy";
 import { isLocale, localizeText } from "./src/locales/text";
 import { mountGameAi, GAME_AI_MODEL } from "./preview/game-ai";
 import { createGameSpeech, validateSpeech, SpeechFailure, GAME_SPEECH_MODEL, milestoneSpeech } from "./preview/game-speech";
+import { RoundAuthority, RoundFailure, mountTrainingRounds, GAME_CAPABILITIES } from "./preview/round-authority";
 import { mountBetaAccess } from "./preview/beta-access";
 import { PostgresBetaSessionStore } from "./preview/beta-session-store";
 import { roomCredentials, validRoomPoint } from "./preview/room-security";
@@ -759,6 +760,8 @@ async function startServer() {
   }
   app.use(previewPolicy(base));
   app.use(express.json({ limit: "10mb" }));
+  const roundAuthority = new RoundAuthority();
+  const trainingRounds = mountTrainingRounds(app, base, roundAuthority);
   mountLocationImages(app, {
     knownLocation: (lat, lng) => CATEGORIZED_WORLD_SPOTS.some(spot =>
       Math.abs(spot.lat - lat) < 0.0001 && Math.abs(spot.lng - lng) < 0.0001),
@@ -1313,14 +1316,22 @@ async function startServer() {
     const languageCode = String(req.body?.languageCode || "ro");
     if (!isLocale(languageCode)) return res.status(400).json({ error: "Unsupported language" });
     // Use the actual curated source pack without contacting any AI provider.
-    return res.json({
-      ...pickCategorizedSpot(zoneId, categoryId, languageCode,
+    const spot = pickCategorizedSpot(zoneId, categoryId, languageCode,
         Array.isArray(req.body?.visitedLocationIds) ? req.body.visitedLocationIds
-          .filter((id: unknown) => typeof id === "string").slice(0, 500) : []),
+          .filter((id: unknown) => typeof id === "string").slice(0, 500) : []);
+    try {
+      const authority = trainingRounds.open(req, res, spot);
+      return res.json({
+      ...spot,
+      authority,
       previewSource: "original_curated_catalog",
       translationVerified: isLocale(languageCode),
       translationSource: "reviewed_local_catalog",
-    });
+      });
+    } catch (error) {
+      const failure = error instanceof RoundFailure ? error : new RoundFailure(500, "ROUND_UNAVAILABLE");
+      return res.status(failure.status).json({ error: failure.code });
+    }
 
     // Pick a verified Street View spot from the requested category & zone immediately (< 1ms)
     const baseSpot = pickCategorizedSpot(zoneId, categoryId, languageCode);
@@ -1848,6 +1859,7 @@ Return ONLY JSON matching the schema.`;
     zoneId: string;
     categoryId: string;
     updatedAt: number;
+    authorityRounds?: Record<string, string>;
   }
 
   const multiplayerRooms = new Map<string, ServerRoom>();
@@ -1918,8 +1930,10 @@ Return ONLY JSON matching the schema.`;
   }
 
   function serializeRoom(room: ServerRoom) {
+    syncRoomAuthority(room);
     const revealed = room.status === "finished";
     return {
+      ...GAME_CAPABILITIES,
       roomId: room.roomId,
       roomName: room.roomName,
       hostId: room.hostId,
@@ -1940,14 +1954,48 @@ Return ONLY JSON matching the schema.`;
         guesses: player.guesses.map(g => revealed ? g : { lat: g.lat, lng: g.lng }),
         score: revealed && Number.isFinite(player.score) ? player.score : undefined,
         points: revealed ? player.points : undefined,
+        netPoints: revealed && room.authorityRounds?.[id]
+          ? roundAuthority.snapshot(roomOwner(room, id), room.authorityRounds[id]).netPoints : undefined,
         totalPoints: revealed ? player.totalPoints : undefined,
         winningPinNumber: revealed ? player.winningPinNumber : undefined,
-        finishedRound: player.guesses.length >= 3,
+        finishedRound: room.authorityRounds?.[id]
+          ? roundAuthority.snapshot(roomOwner(room, id), room.authorityRounds[id]).finished
+          : false,
       }])),
       round: room.round,
       zoneId: room.zoneId,
       categoryId: room.categoryId,
     };
+  }
+
+  function roomOwner(room: ServerRoom, playerId: string) {
+    return `room:${room.roomId}:${playerId}`;
+  }
+  function openRoomAuthority(room: ServerRoom) {
+    room.authorityRounds = {};
+    for (const player of Object.values(room.players)) {
+      if (player.role !== "seeker" || !room.hiderLocation) continue;
+      room.authorityRounds[player.id] = roundAuthority.open(roomOwner(room, player.id), room.hiderLocation).roundId;
+    }
+  }
+  function syncRoomAuthority(room: ServerRoom) {
+    if (!room.authorityRounds) return;
+    const seekers = Object.values(room.players).filter(p => p.role === "seeker");
+    for (const player of seekers) {
+      const id = room.authorityRounds[player.id];
+      if (!id) continue;
+      const result = roundAuthority.snapshot(roomOwner(room, player.id), id);
+      player.guesses = result.guesses;
+      player.score = result.bestDistance ?? Infinity;
+      player.points = result.finished ? result.rawPoints : calcPointsServer(player.score);
+      player.winningPinNumber = result.winningPinNumber;
+      player.totalPoints = result.practiceWallet.points;
+    }
+    if (room.status === "seeking" && seekers.length &&
+        seekers.every(p => room.authorityRounds?.[p.id] &&
+          roundAuthority.snapshot(roomOwner(room, p.id), room.authorityRounds[p.id]).finished)) {
+      room.status = "finished";
+    }
   }
 
   // List all active rooms (especially Open Door rooms so anyone can see and join!)
@@ -2383,6 +2431,7 @@ Return ONLY JSON matching the schema.`;
     room.hiderLandmarkInfo = landmarkInfo;
     room.hiderMessage = message;
     room.status = "seeking";
+    openRoomAuthority(room);
     room.updatedAt = Date.now();
 
     res.json({ room: serializeRoom(room) });
@@ -3075,7 +3124,7 @@ Return ONLY JSON matching the schema.`;
 
   // Record a player's pin guess inside the room so teammates & opponents see progress in real time
   app.post("/api/rooms/guess", (req, res) => {
-    const { roomId: rawRoomId, playerId, lat, lng, round } = req.body || {};
+    const { roomId: rawRoomId, playerId, lat, lng, round, requestId } = req.body || {};
     const allowedMax = 3;
     const roomId = String(rawRoomId || "").trim().toUpperCase();
     const room = multiplayerRooms.get(roomId);
@@ -3090,47 +3139,27 @@ Return ONLY JSON matching the schema.`;
     if (!validRoomPoint({ lat, lng })) {
       return res.status(400).json({ error: "Invalid coordinates" });
     }
-    if (room.status !== "seeking" || round !== room.round || player.guesses.length >= allowedMax) {
+    if (round !== room.round || !room.authorityRounds?.[playerId]) {
       return res.status(409).json({ error: "Guess not allowed in this round" });
     }
-
-    if (player.guesses.length < allowedMax) {
-      const dist = getDistanceKmServer(
-        Number(lat),
-        Number(lng),
-        room.hiderLocation.lat,
-        room.hiderLocation.lng
-      );
-      player.guesses.push({ lat: Number(lat), lng: Number(lng), distance: dist });
-      player.draftPin = null;
-
-      // Find which Pin (#1, #2, or #3) has the FEWEST KILOMETERS to ZAPI
-      let bestDist = Infinity;
-      let bestPinNum = 1;
-      player.guesses.forEach((g, idx) => {
-        if (g.distance < bestDist) {
-          bestDist = g.distance;
-          bestPinNum = idx + 1;
-        }
-      });
-      player.score = bestDist;
-      player.winningPinNumber = bestPinNum;
-      player.points = calcPointsServer(bestDist);
-      if (player.guesses.length >= allowedMax) {
-        player.totalPoints = (player.totalPoints || 0) + player.points;
-      }
+    try {
+      // Old clients without request IDs get a stable coordinate-derived retry
+      // key. New clients use a distinct server-bounded ID for each intended pin.
+      const event = requestId === undefined
+        ? crypto.createHash("sha256").update(`${round}:${lat}:${lng}`).digest("hex")
+        : requestId;
+      const result = roundAuthority.submit(roomOwner(room, playerId), room.authorityRounds[playerId],
+        event, { lat, lng });
+      if (!result.deduplicated) player.draftPin = null;
       player.lastSeen = Date.now();
+      syncRoomAuthority(room);
+      room.updatedAt = Date.now();
+      return res.json({ room: serializeRoom(room), deduplicated: result.deduplicated });
+    } catch (error) {
+      syncRoomAuthority(room);
+      const failure = error instanceof RoundFailure ? error : new RoundFailure(500, "ROUND_UNAVAILABLE");
+      return res.status(failure.status).json({ error: failure.code });
     }
-
-    // Check if all active seekers in the room have completed their pins
-    const seekers = Object.values(room.players).filter((p) => p.role === "seeker");
-    const allFinished = seekers.length > 0 && seekers.every((p) => p.guesses.length >= allowedMax);
-    if (allFinished) {
-      room.status = "finished";
-    }
-
-    room.updatedAt = Date.now();
-    res.json({ room: serializeRoom(room) });
   });
 
   // Reset room to waiting OR advance directly to next round
@@ -3156,10 +3185,10 @@ Return ONLY JSON matching the schema.`;
         return res.status(409).json({ error: "No active round" });
       }
       Object.values(room.players).forEach((p) => {
-        if (p.role === "seeker" && p.guesses.length > 0 && p.guesses.length < 3) {
-          p.totalPoints = (p.totalPoints || 0) + (p.points || 0);
-        }
+        const id = room.authorityRounds?.[p.id];
+        if (p.role === "seeker" && id) roundAuthority.finish(roomOwner(room, p.id), id);
       });
+      syncRoomAuthority(room);
       room.status = "finished";
       room.updatedAt = Date.now();
       return res.json({ room: serializeRoom(room) });
@@ -3188,12 +3217,14 @@ Return ONLY JSON matching the schema.`;
       room.hiderLandmarkInfo = landmarkInfo;
       room.hiderMessage = message;
       room.status = "seeking";
+      openRoomAuthority(room);
       room.updatedAt = Date.now();
       synthesizeKoreFemaleAudio(message, String(languageCode), false).catch(() => {});
       return res.json({ room: serializeRoom(room) });
     }
 
     room.status = "waiting";
+    room.authorityRounds = undefined;
     room.hiderLocation = null;
     room.hiderCityCountry = "";
     room.hiderLandmarkInfo = "";

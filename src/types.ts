@@ -35,6 +35,7 @@ export interface Player {
   draftPin?: { lat: number; lng: number } | null;
   score?: number;
   points?: number;
+  netPoints?: number;
   totalPoints?: number;
   winningPinNumber?: number;
   isHost?: boolean;
@@ -59,6 +60,8 @@ export interface RoomSummary {
 }
 
 export interface GameState {
+  authorityRoundId?: string;
+  authorityDeadline?: number;
   roomId: string;
   roomName?: string;
   hostId?: string;

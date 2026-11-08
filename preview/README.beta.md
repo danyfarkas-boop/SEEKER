@@ -36,6 +36,13 @@ restricțiile de acces ale publicării Replit.
 
 ## Test fizic: tu și încă 4–5 persoane
 
+Această beta nu are autentificare de cont verificată: parola de acces și codul
+camerei nu sunt identitate SSO. Jocul este antrenament, fără recompense, clasament
+competitiv oficial, reduceri sau sincronizare automată Babel.Travel. Istoricul și
+insignele din browser sunt numai previzualizări de antrenament, nu dovezi pentru
+drepturi. Rundele de antrenament validate pe server sunt temporare și dispar la
+repornirea procesului; nu reprezintă un registru persistent de recompense.
+
 1. Fiecare deschide adresa beta pe propriul telefon/calculator și introduce parola.
 2. Alegeți Limba Zapi. Înregistrările existente sunt păstrate exact.
    Replicile fără înregistrare sunt generate pe server cu vocea Zephyr, în limba
